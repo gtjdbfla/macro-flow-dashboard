@@ -12,6 +12,7 @@ from src.ai import forecast as FC  # noqa: E402
 from src.ai import safety as SF  # noqa: E402
 from src.ai import credit as CR  # noqa: E402
 from src.ai import demand_quality as DQ  # noqa: E402
+from src.ai import bea as BEA  # noqa: E402
 from src.ai import end_demand as ED  # noqa: E402
 from src.ai import holdings as HD  # noqa: E402
 from src.ai import gpu as GP  # noqa: E402
@@ -90,13 +91,14 @@ sw.to_parquet(out / "ai_end_software.parquet")
 sw_hist.to_parquet(out / "ai_end_software_history.parquet")
 HD.fundamentals(sec).to_parquet(out / "ai_holdings_fundamentals.parquet")
 HD.prices().to_parquet(out / "ai_holdings_prices.parquet")
+BEA.computers_investment().to_parquet(out / "ai_bea_computers.parquet")
 ED.ai_revenue_coverage(pd.read_parquet(out / "ai_history.parquet")).to_parquet(out / "ai_end_revenue_coverage.parquet")
 if (PARQUET / "token_prices.parquet").exists():
     tp = pd.read_parquet(PARQUET / "token_prices.parquet")
     ED.token_price_index(tp).to_parquet(out / "ai_token_price_index.parquet")
     ED.new_model_prices(tp).to_parquet(out / "ai_token_new_models.parquet")
 fl = sorted(fl + C.flags(ch, tw) + cr_fl + s_fl + gpu_fl + DQ.flags(dq) + ED.flags(ramp, sw), key=lambda f: int(f["id"][1:]))
-(out / "ai_flags.json").write_text(json.dumps({"flags": fl, "latest_filed": str(sec["filed"].max().date())},
+(out / "ai_flags.json").write_text(json.dumps({"flags": fl, "latest_filed": str(sec["filed"].max().date())}, default=lambda o: o.item() if hasattr(o, "item") else str(o),
                                               ensure_ascii=False, indent=1), encoding="utf-8")
 ev = ai_capex_event.run()
 ev.to_parquet(out / "ai_event_study.parquet")

@@ -47,6 +47,7 @@ FRED_VINTAGE = {
     "RSAFS": "Retail Sales", "DGORDER": "Durable Goods Orders",
     # Ramp AI Index(F17): 미국 기업 중 AI에 지출한 비율, 2026-10 FRED 추가
     "CP": "Corporate profits (quarterly)",
+    "B935RC1Q027SBEA": "Private fixed investment: computers & peripheral equipment (quarterly, BEA)",
     "RAMPAIALL": "Ramp AI adoption", "RAMPAISMB": "Ramp AI adoption small", "RAMPAIMIDMARKET": "Ramp AI adoption mid",
     "RAMPAIENTERPRISE": "Ramp AI adoption large",
 }

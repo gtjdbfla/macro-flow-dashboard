@@ -68,6 +68,10 @@ if cloud is not None:
     parts = [f"{n} {c.loc[t, 'yoy']:+.0%}" for t, n in (("AMZN", "AWS"), ("GOOGL", "Google Cloud")) if t in c.index and pd.notna(c.loc[t, "yoy"])]
     if parts:
         tiles.append(("클라우드 매출 성장(전년비)", " · ".join(parts), "최신 분기"))
+bea_ = load("results/ai_bea_computers.parquet")
+if bea_ is not None and len(bea_.dropna(subset=["yoy"])):
+    r = bea_.dropna(subset=["yoy"]).iloc[-1]
+    tiles.append(("미국 컴퓨터·서버 설비투자(BEA)", f"{r.yoy:+.0%}", f"{r.date.year}년 {(r.date.month - 1) // 3 + 1}분기 연율 {r.value * 10:,.0f}억 달러, 직전 분기 {r.qoq:+.0%}"))
 aq = end_demand.anthropic_quarters()
 if len(aq):
     tiles.append(("Anthropic 컴퓨팅 비용 ÷ 매출", f"{aq.compute_ratio.iloc[-1]:.0%}", f"{aq.quarter_end.iloc[-1]:%Y-%m} 분기, 매출 {aq.revenue.iloc[-1] / 100:,.0f}억 달러"))

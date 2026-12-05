@@ -112,3 +112,31 @@ def test_ew10_capex_guide_needs_two_companies_and_flags_below_20():
     assert EW._capex_guide(three)["level"] == "red"
     ok = (("MSFT", "2027-01-28", "FY27", 1000, 40.0, "https://x", ""), ("GOOGL", "2027-02-04", "2027", 900, 25.0, "https://y", ""))
     assert EW._capex_guide(ok)["level"] == "green"
+
+
+def test_bea_computers_investment_latest_vintage_yoy_and_revision(tmp_path, monkeypatch):
+    from src.ai import bea
+    monkeypatch.setattr(bea, "PARQUET", tmp_path)
+    dates = pd.date_range("2025-01-01", periods=5, freq="QS")
+    rows = [{"date": d, "available_at": d + pd.Timedelta(days=60), "value": v} for d, v in zip(dates, [100.0, 110.0, 120.0, 130.0, 150.0])]
+    rows.append({"date": dates[-1], "available_at": dates[-1] + pd.Timedelta(days=90), "value": 156.0})   # 개정
+    pd.DataFrame(rows).to_parquet(tmp_path / "fredv_B935RC1Q027SBEA.parquet")
+    out = bea.computers_investment()
+    last = out.iloc[-1]
+    assert last.value == 156.0 and abs(last.yoy - 0.56) < 1e-9 and abs(last.qoq - 0.2) < 1e-9
+    assert last.first_print == 150.0 and abs(last.revised_pct - 0.04) < 1e-9
+    assert bea.computers_investment().shape[0] == 5
+    monkeypatch.setattr(bea, "PARQUET", tmp_path / "none")
+    assert bea.computers_investment().empty
+
+
+def test_gpu_flag_on_is_plain_bool():
+    import json
+    import numpy as np
+    from src.ai import gpu
+    n = gpu.MIN_DAYS + 5
+    cols = pd.MultiIndex.from_tuples([(g, "OD") for g in gpu.NEW])
+    gp = pd.DataFrame(np.column_stack([np.linspace(5, 4.5, n) for _ in gpu.NEW]), index=pd.date_range("2026-10-26", periods=n), columns=cols)
+    fl = gpu.flags(gp)
+    json.dumps(fl)                                  # numpy bool이 섞이면 직렬화 오류
+    assert all(isinstance(f["on"], bool) for f in fl)

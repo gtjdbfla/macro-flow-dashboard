@@ -190,8 +190,9 @@ def main():
         print(f"  {name}: {'ok' if good else 'FAIL'} {sec:.0f}s", flush=True)
         if not good:
             warnings.append(f"{name} 실패")
+            ok = False   # 치명 단계가 아니어도 실패하면 상태를 정상으로 표시하지 않는다(알림·화면 경고). 뒤 단계 중단은 치명 단계만.
             if critical:
-                halted, ok = True, False
+                halted = True
 
     if mode != "filings":
         backup_ledger()

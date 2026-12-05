@@ -115,3 +115,11 @@ print("guide: 거품론 해소 조건 예", [i["ok"] for i in n_res].count(True)
       "| 악화 신호 발생", [i["ok"] for i in b["warning"]].count(True), "/", len(b["warning"]))
 ok = [i["ok"] for i in snap["checklist"]]
 print("guide:", snap["date"], "점검표 예", ok.count(True), "/ 아니오", ok.count(False), "/ 자료 부족", ok.count(None), "| 스냅샷", len(rows))
+
+# 일부 환경에서 종료 시점에 네이티브 스레드 오류("terminate called without an active exception")가 드물게 나는데, 파일은 이미 모두 기록된 뒤라 정상 종료로 처리한다.
+import os  # noqa: E402
+import sys  # noqa: E402
+
+sys.stdout.flush()
+sys.stderr.flush()
+os._exit(0)

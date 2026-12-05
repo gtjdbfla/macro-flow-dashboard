@@ -202,6 +202,17 @@ if ew_:
 st.divider()
 FULL = st.toggle("더 보기 — 수요의 질 · 최종 수요 · 신용 · 12개월 전망 · 검증", value=False, key="ai_full")
 if FULL:
+    _bea = load("results/ai_bea_computers.parquet")
+    if _bea is not None and len(_bea):
+        st.markdown("#### 미국 컴퓨터·서버 설비투자 — 정부 통계로 본 AI 하드웨어 투자")
+        _b = _bea[_bea.date >= "2022-01-01"]
+        _fig = go.Figure()
+        _fig.add_bar(x=_b.date, y=_b.value * 10, name="설비투자(억 달러, 연율)", marker_color="#5b8def")
+        _fig.add_scatter(x=_b.date, y=_b.yoy * 100, name="전년비(%, 오른쪽)", yaxis="y2", mode="lines+markers", line=dict(color="#f97316", width=2.4))
+        _fig.update_layout(yaxis2=dict(overlaying="y", side="right", showgrid=False))
+        plot(_fig, 280, key="bea_comp")
+        ui.note("BEA 국민계정의 '컴퓨터·주변기기' 비주거 설비투자입니다(FRED B935RC1Q027SBEA). 미국 안에서 기업이 산 서버·컴퓨터 전체라 AI 투자만의 값은 아니지만, 빅테크 공시와 독립적으로 집계된 값입니다. "
+                "분기 후 약 1개월에 나오고 이후 개정되며 표시는 가장 최근 공표본입니다. 표시만 하며 판정 규칙은 없습니다(2026-12-05 등록).")
     # ── 더 보기 (원본 47~74행)
     ui.howto(
         info_md=(

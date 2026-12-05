@@ -16,7 +16,7 @@ from src.data import DATA_DIR, PARQUET  # noqa: E402
 TODAY = pd.Timestamp.now().normalize()
 WEEKLY_FRED = {"WALCL", "WTREGEN", "NFCI", "IC4WSA"}
 MONTHLY_FRED = {"SAHMREALTIME"}
-QUARTERLY_V = {"GDPC1", "CP"}
+QUARTERLY_V = {"GDPC1", "CP", "B935RC1Q027SBEA"}
 # 수집 목록(src/data/universe.py의 FRED_DAILY·FRED_VINTAGE, scripts/collect.py)에 없는 자료는 한 번 받은 뒤 갱신되지 않는다.
 NOT_COLLECTED = {"px__KS200": "과거 수집 잔재(이력이 없는 티커라 KODEX200으로 대체). 사용하지 않음"}
 
@@ -93,6 +93,20 @@ def audit_sources():
     return out
 
 
+def audit_results():
+    """분석 결과 파일이 며칠째 갱신되지 않았는지. 분석 단계가 조용히 실패하면 화면이 낡은 결과를 계속 보여 준다."""
+    out = []
+    for name in ("ai_flags.json", "ai_guide.json", "ai_early_warning.json", "ai_latest.parquet", "risk_gauge.json"):
+        f = DATA_DIR / "results" / name
+        if not f.exists():
+            out.append(("오류", f"결과:{name}", "-", "파일 없음"))
+            continue
+        age = (pd.Timestamp.now() - pd.Timestamp(f.stat().st_mtime, unit="s")).total_seconds() / 86400
+        if age > 3.5:   # 주말 사이에 걸쳐도 이 정도면 분석 단계 실패를 의심한다
+            out.append(("지연", f"결과:{name}", f"{age:.1f}일 전", "분석 단계(run_ai·run_guide·run_risk) 실패 가능. logs/daily.log와 data/status_us.json의 steps 확인"))
+    return out
+
+
 def manual_dates():
     """손으로 적은 표의 가장 최근 날짜와 지난 일정."""
     out = []
@@ -137,7 +151,7 @@ def blind_spots():
 
 
 def run():
-    rows = audit_sources() + audit_parquet() + manual_dates() + blind_spots()
+    rows = audit_sources() + audit_parquet() + audit_results() + manual_dates() + blind_spots()
     print(f"자료 신선도 점검 {TODAY.date()}: 항목 {len(rows)}개")
     for r in rows:
         print(" | ".join(r))

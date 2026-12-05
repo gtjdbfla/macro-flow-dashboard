@@ -41,5 +41,5 @@ def flags(p: pd.DataFrame) -> list:
         ch[g] = s.tail(7).mean() / s.iloc[-35:-28].mean() - 1
     k = sum(v <= DROP for v in ch.values())
     lvl = "경고" if k == len(NEW) else ("주의" if k else "정상")
-    return [{"id": "F15", "title": "신형 GPU 임대가격(B200·B300)", "on": k > 0, "level": lvl,
+    return [{"id": "F15", "title": "신형 GPU 임대가격(B200·B300)", "on": bool(k > 0), "level": lvl,
              "text": "온디맨드 7일 평균의 4주 전 대비: " + ", ".join("%s %+.1f%%" % (g, v * 100) for g, v in ch.items()) + " — %d개가 %d%% 이하 하락." % (k, abs(DROP) * 100)}]
