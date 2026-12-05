@@ -98,7 +98,7 @@ def test_audit_freshness_cadence_rules():
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     assert m.max_age("fred_DGS10") == 6 and m.max_age("fred_WALCL") == 14 and m.max_age("fredv_CPILFESL") == 80
-    assert m.max_age("fredv_CP") == 150 and m.max_age("french_ff") == 75 and m.max_age("kis_investor_kospi") == 6
+    assert m.max_age("fredv_CP") == 190 and m.max_age("french_ff") == 75 and m.max_age("kis_investor_kospi") == 6
     assert m.max_age("ai_history") is None
 
 

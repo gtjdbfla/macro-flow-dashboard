@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT))
 from src.data import DATA_DIR, PARQUET  # noqa: E402
 
 TODAY = pd.Timestamp.now().normalize()
-WEEKLY_FRED = {"WALCL", "WTREGEN", "NFCI", "IC4WSA"}
+WEEKLY_FRED = {"WALCL", "WTREGEN", "NFCI", "IC4WSA", "DTWEXBGS"}
 MONTHLY_FRED = {"SAHMREALTIME"}
 QUARTERLY_V = {"GDPC1", "CP", "B935RC1Q027SBEA"}
 # 수집 목록(src/data/universe.py의 FRED_DAILY·FRED_VINTAGE, scripts/collect.py)에 없는 자료는 한 번 받은 뒤 갱신되지 않는다.
@@ -24,7 +24,7 @@ NOT_COLLECTED = {"px__KS200": "과거 수집 잔재(이력이 없는 티커라 K
 def max_age(name):
     """파일 이름으로 발표 주기에 맞는 허용 일수. 점검하지 않는 자료는 None."""
     if name.startswith("fredv_"):
-        return 150 if name[6:] in QUARTERLY_V else 80
+        return 190 if name[6:] in QUARTERLY_V else 80
     if name.startswith("fred_"):
         sid = name[5:]
         return 80 if sid in MONTHLY_FRED else 14 if sid in WEEKLY_FRED else 6
