@@ -84,6 +84,11 @@ try:
     print("guide: 시장 단계", ew["stage"]["name"], "|", ew["stage"]["why"], "| 조기경보 빨강", ew["red"], "노랑", ew["yellow"], "초록", ew["green"], "| 이탈", [t["ticker"] for t in ew["trend"] if t["state"] == "이탈"])
 except Exception as e:
     print("guide: 조기경보 계산 실패", e)
+try:
+    from src.ai import scenario as SN
+    snap["scenario"] = SN.evaluate(SN.inputs(R))
+except Exception as e:
+    print("guide: 시나리오 조건 계산 실패", e)
 rows = G.append(DATA_DIR / "ledger" / "guide.jsonl", snap)
 G.annotate_since(snap["bubble"], rows)   # 장부에는 이미 기록됨. 화면용 켜진 날만 덧붙인다
 try:  # 장부(2026-11-20~)보다 오래 켜진 두 항목은 원자료로 시작일을 거슬러 계산한다
@@ -94,6 +99,9 @@ try:  # 장부(2026-11-20~)보다 오래 켜진 두 항목은 원자료로 시�
 except Exception as e:
     print("guide: 켜진 날 거슬러 계산 실패", e)
 out = {"snapshot": snap, "changes": G.compare(rows), "snapshots": len(rows)}
+_base = next((r for r in rows if r["date"] == out["changes"].get("base")), None)
+if _base is not None and "scenario" in snap:
+    out["changes"]["scenario_changes"] = SN.changes(snap["scenario"], _base.get("scenario"))
 try:
     from src.ai import scorecard as SC
     from src.data import PARQUET

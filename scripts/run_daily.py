@@ -1,6 +1,6 @@
 """자동 갱신 오케스트레이터 — 사람·AI 개입 없이 돌아가도록 설계. 컨테이너 안에서 실행한다.
 
-  --mode kr        한국 장 마감 후: 한국 수급 수집 -> 분석 갱신           (월~금 07:40 UTC)
+  --mode kr        한국 장 마감 후: 한국 수급·메모리 현물가 수집 -> 분석 갱신 (월~금 07:40 UTC)
   --mode us        미국 마감 후: 가격·거시·ETF·공시·채권 수집 -> 분석 갱신   (월~금 22:30 UTC) 대만 월매출은 매월 10~12일에만
   --mode weekly    백테스트·검증 통계 포함 전체 재계산(수집 없음)           (일요일 09:00 UTC)
   --mode filings   실적 시즌 2주: SEC·클라우드·채권만 가볍게 확인, 새 공시가 있을 때만 분석 갱신 (3시간마다)
@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(os.environ.get("MACRO_DATA_DIR", ROOT / "data"))
 PARQ = DATA / "parquet"
 PY = sys.executable
-COLLECT = {"us": ["yahoo", "yahoo_ai", "cftc", "fred", "ssga", "sec", "cloud", "debt", "gpurent", "tokenprice", "cboe"], "kr": ["yahoo_kr", "kis", "kis_stocks"],
+COLLECT = {"us": ["yahoo", "yahoo_ai", "cftc", "fred", "ssga", "sec", "cloud", "debt", "gpurent", "tokenprice", "cboe", "dram"], "kr": ["yahoo_kr", "kis", "kis_stocks", "dram"],
            "filings": ["sec", "cloud", "debt"], "weekly": ["french"]}
 FEATURES = ("build_features", ["scripts/build_features.py"], True, 900)
 BACKTESTS = ("run_backtests", ["scripts/run_backtests.py"], False, 900)
@@ -86,7 +86,7 @@ def filings_snapshot():
 
 
 # 외부 소규모 공개 자료: 실패해도 전체 수집을 재시도하지 않고 경고만 남긴다(누적형이라 다음 날 다시 받는다).
-OPTIONAL = {"gpurent", "tokenprice", "cboe"}
+OPTIONAL = {"gpurent", "tokenprice", "cboe", "dram"}
 
 
 def collect_health(sources):

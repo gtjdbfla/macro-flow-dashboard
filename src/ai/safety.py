@@ -426,7 +426,7 @@ def flags(lt: pd.DataFrame, mh: pd.DataFrame, ro: pd.DataFrame, rc: pd.DataFrame
     mn = min(run.values()) if run else np.inf
     lvl = "경고" if mn < 1 else ("주의" if mn < 2 else "정상")
     txt = ", ".join(f"{NAMES[t]} {v:.1f}년" if np.isfinite(v) else f"{NAMES[t]} 제한 없음" for t, v in run.items())
-    out.append({"id": "F11", "level": lvl, "title": "차입 의존 기업의 12개월 유동성 런웨이", "text": f"현금 ÷ (FCF 적자 + 12개월 내 원금 만기): {txt}. 신규 조달 없이 버틸 수 있는 기간으로, 1년 미만이면 경고(미사용 한도·계약 자금은 반영 안 됨)."})
+    out.append({"id": "F11", "level": lvl, "title": "차입 의존 기업의 12개월 유동성 런웨이", "values": {t: (v if np.isfinite(v) else None) for t, v in run.items()}, "text": f"현금 ÷ (FCF 적자 + 12개월 내 원금 만기): {txt}. 신규 조달 없이 버틸 수 있는 기간으로, 1년 미만이면 경고(미사용 한도·계약 자금은 반영 안 됨)."})
     # F12 이자보상배율
     cov = {t: float(b.loc[t, "ebit_cov"]) for t in BORROWERS if t in b.index and np.isfinite(b.loc[t, "ebit_cov"])}
     if cov:
@@ -443,7 +443,7 @@ def flags(lt: pd.DataFrame, mh: pd.DataFrame, ro: pd.DataFrame, rc: pd.DataFrame
         if pct:
             worst = max(p for _, p in pct.values())
             lvl = "주의" if worst >= 80 else ("중립" if worst >= 50 else "정상")
-            out.append({"id": "F13", "level": lvl, "title": "주가 기반 신용 스트레스(Merton, CDS 대용)", "text": ", ".join(f"{NAMES[t]} {s:.0f}bp(자기 이력 {p:.0f}백분위)" for t, (s, p) in pct.items()) + " — CDS 시세가 아니라 주가·변동성·부채로 계산한 추정이며 수준보다 변화 방향을 봅니다."})
+            out.append({"id": "F13", "level": lvl, "title": "주가 기반 신용 스트레스(Merton, CDS 대용)", "values": {t: {"bp": s, "pctile": p} for t, (s, p) in pct.items()}, "text": ", ".join(f"{NAMES[t]} {s:.0f}bp(자기 이력 {p:.0f}백분위)" for t, (s, p) in pct.items()) + " — CDS 시세가 아니라 주가·변동성·부채로 계산한 추정이며 수준보다 변화 방향을 봅니다."})
     # F14 증분 ROIC: Big4 합산은 맥락, 판정은 차입 의존 기업(Oracle·CoreWeave) 기준
     if rc is not None and len(rc):
         r = rc.set_index("ticker")

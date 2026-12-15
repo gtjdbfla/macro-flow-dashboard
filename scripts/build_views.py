@@ -235,26 +235,3 @@ nxt = {"in_top": etf.head(3)[["name", "flow_1m"]].values.tolist(), "out_top": et
        "rules": fr.to_dict("records")}
 (V / "flow_next.json").write_text(json.dumps(nxt, ensure_ascii=False, default=float), encoding="utf-8")
 
-hist = pd.read_parquet(R / "ai_history.parquet")
-cos = ["AMZN", "GOOGL", "MSFT", "META", "ORCL", "CRWV"]
-NM = {"MSFT": "Microsoft", "GOOGL": "Alphabet", "AMZN": "Amazon", "META": "Meta", "ORCL": "Oracle", "CRWV": "CoreWeave"}
-recs = []
-for t in cos:
-    h = hist[hist.ticker == t].dropna(subset=["capex_ttm"]).sort_values("period_end")
-    if len(h) < 6:
-        continue
-    cur, y1, q2 = h.iloc[-1], h.iloc[-5], h.iloc[-3]
-    recs.append({"ticker": t, "name": NM[t], "period_end": str(cur.period_end.date()), "capex": cur.capex_ttm, "capex_prev": y1.capex_ttm,
-                 "capex_delta": cur.capex_ttm - y1.capex_ttm, "capex_yoy": cur.capex_yoy, "capex_yoy_2q": q2.capex_yoy,
-                 "ocf": cur.ocf_ttm, "ocf_delta": cur.ocf_ttm - y1.ocf_ttm, "capex_ocf": cur.capex_ocf, "capex_ocf_2q": q2.capex_ocf,
-                 "fcf": cur.fcf_ttm, "fcf_delta": cur.fcf_ttm - y1.fcf_ttm, "rev": cur.revenue_ttm, "rev_delta": cur.revenue_ttm - y1.revenue_ttm,
-                 "op": cur.op_income_ttm, "op_delta": cur.op_income_ttm - y1.op_income_ttm, "rev_yoy": cur.rev_yoy, "rev_yoy_2q": q2.rev_yoy})
-ha = pd.DataFrame(recs)
-tot = ha.capex.sum()
-ha["share"] = ha.capex / tot
-ha["delta_share"] = ha.capex_delta / ha.capex_delta.sum()
-ha.to_parquet(V / "home_ai.parquet")
-sq = pd.read_parquet(PARQUET / "sec_quarterly.parquet")
-cq = sq[(sq.metric == "capex") & sq.ticker.isin(cos)][["ticker", "end", "value"]].sort_values("end")
-cq[cq.end >= cq.end.max() - pd.DateOffset(months=27)].to_parquet(V / "ai_capex_q.parquet")
-print("home details built:", len(ha), "companies")

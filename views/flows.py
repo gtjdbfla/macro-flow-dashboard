@@ -26,7 +26,7 @@ last = kh.dropna(subset=["pred_foreign_z"]).iloc[-1]
 z = float(last.pred_foreign_z)
 zdir = "순매수 쪽" if z > 0.15 else ("순매도 쪽" if z < -0.15 else "중립")
 
-st.title("① 월가 자금")
+st.title("월가 자금 (참고)")
 ui.purpose("월가의 돈은 어디에서 어디로 움직였고, 지금 어디에 있고, 다음에 어디로 갈까?",
            f"통계로 확인된 앞날 정보는 "
            f"<b>미국 마감 → 다음 한국 장 외국인 수급</b> 하나뿐이고(현재 <b>{zdir}</b>), 섹터 간 자금 이동을 미리 맞히는 신호는 확인되지 않았습니다.",
