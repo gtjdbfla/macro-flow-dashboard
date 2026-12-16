@@ -143,6 +143,13 @@ for i, (name, s, fmt, dfmt, rule, crossed) in enumerate(ROWS):
         fig.update_yaxes(visible=False)
         plot(fig, 52, legend=False, key=f"core_spark_{i}")
     c5.markdown((badge("기준 넘음", "bad") + " " if crossed(s) else "") + rule, unsafe_allow_html=True)
+from src.ai import fedpath
+_mg = fedpath.market_gap()
+if _mg:
+    _gap, _gi, _t2, _up = _mg
+    _r = fedpath.MARKET_TABLE[_gi]
+    st.markdown(f"연준: 2년물 {_t2:.2f}% − 정책금리 상단 {_up:.2f}% = **{_gap:+.2f}%p**. 과거 이 구간에서 6개월 안에 인하 {_r[5]}% · 변화 없음 {_r[6]}% · 인상 {_r[7]}%였습니다 "
+                "<span class='muted'>(시장이 반영한 방향은 대체로 맞았지만 시점은 못 맞힘, '매크로' 페이지)</span>", unsafe_allow_html=True)
 lv_tbl = load("results/risk_gauge_levels.parquet")
 if risk and lv_tbl is not None and risk.get("level") in set(lv_tbl.level):
     r = lv_tbl.set_index("level").loc[risk["level"]]

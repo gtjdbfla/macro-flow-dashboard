@@ -43,6 +43,7 @@ FRED_CREDIT = {"DGS5": "UST 5Y", "BAMLC0A4CBBB": "BBB OAS", "BAMLH0A1HYBB": "BB 
 FRED_VINTAGE = {
     "CPIAUCSL": "CPI", "CPILFESL": "Core CPI", "PCEPI": "PCE", "PCEPILFE": "Core PCE",
     "UNRATE": "Unemployment", "PAYEMS": "Nonfarm Payroll", "GDPC1": "Real GDP",
+    "PPIFIS": "PPI final demand", "PPIFES": "PPI final demand less foods and energy",
     "INDPRO": "Industrial Production", "M2SL": "M2", "ICSA": "Initial Claims",
     "RSAFS": "Retail Sales", "DGORDER": "Durable Goods Orders",
     # Ramp AI Index(F17): 미국 기업 중 AI에 지출한 비율, 2026-10 FRED 추가

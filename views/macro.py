@@ -25,6 +25,69 @@ def _fred(sid):
     return d["value"].dropna().sort_index() if d is not None else pd.Series(dtype=float)
 
 
+def _yoy(sid):
+    d = load_parquet_dir(f"fredv_{sid}.parquet")
+    if d is None:
+        return pd.DataFrame()
+    v = d.sort_values("available_at").drop_duplicates("date", keep="last").set_index("date")["value"].sort_index().asfreq("MS")
+    return pd.DataFrame({"yoy": v.pct_change(12, fill_method=None) * 100, "mom": v.pct_change(1, fill_method=None) * 100}).dropna()
+
+
+st.markdown("#### 물가 — 소비자(CPI)와 생산자(PPI)")
+PR = (("근원 CPI", "CPILFESL"), ("CPI 전체", "CPIAUCSL"), ("근원 PCE", "PCEPILFE"), ("근원 PPI(식품·에너지 제외)", "PPIFES"), ("PPI 전체", "PPIFIS"))
+pr = {n: _yoy(sid) for n, sid in PR}
+rows = [{"지표": n, "기준월": f"{d.index[-1]:%Y-%m}", "전월비%": round(d.mom.iloc[-1], 2), "전년비%": round(d.yoy.iloc[-1], 2),
+         "3개월 전 전년비%": round(d.yoy.iloc[-4], 2), "방향": "▲" if d.yoy.iloc[-1] > d.yoy.iloc[-4] else "▼"} for n, d in pr.items() if len(d) > 4]
+if rows:
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+    pc1, pc2 = st.columns(2, gap="large")
+    since_p = pd.Timestamp.now() - pd.DateOffset(years=3)
+    with pc1:
+        st.markdown("**전년비** (%)")
+        fig = go.Figure()
+        for n, d in pr.items():
+            if n in ("근원 CPI", "근원 PPI(식품·에너지 제외)", "PPI 전체", "근원 PCE") and len(d):
+                fig.add_scatter(x=d.loc[since_p:].index, y=d.loc[since_p:].yoy, name=n, mode="lines")
+        plot(fig, 280, key="macro_infl_yoy")
+    with pc2:
+        st.markdown("**전월비** (%, 월 변화율)")
+        fig = go.Figure()
+        for n in ("근원 CPI", "근원 PPI(식품·에너지 제외)"):
+            d = pr.get(n)
+            if d is not None and len(d):
+                fig.add_scatter(x=d.loc[since_p:].index, y=d.loc[since_p:].mom, name=n, mode="lines")
+        plot(fig, 280, key="macro_infl_mom")
+    ui.note("PPI는 기업이 받는 가격(도매)이라 소비자 물가(CPI·PCE)보다 먼저 움직이는 경향이 있다고 알려져 있지만, 이 대시보드에서 선행성을 검증하지는 않았습니다. "
+            "PPI는 발표 당시 값(수정 전)으로 계산했고, 연준이 목표로 보는 물가는 근원 PCE입니다. 개별 월 값은 변동이 커서 3개월 방향과 함께 봐야 합니다.")
+
+st.markdown("#### 연준 경로 — 시장이 지금 반영한 것")
+from src.ai import fedpath
+_mg = fedpath.market_gap()
+if _mg:
+    gap, gi, two_now, up_now = _mg
+    st.markdown(f"정책금리 상단 **{up_now:.2f}%**, 2년물 **{two_now:.2f}%** → 차이 **{gap:+.2f}%p**. "
+                + ("2년물이 정책금리보다 높아 시장은 앞으로 **추가 인상 또는 장기 동결**을 가격에 반영하고 있습니다." if gap > 0.15
+                   else ("2년물이 정책금리보다 낮아 시장은 **인하**를 가격에 반영하고 있습니다." if gap < -0.15 else "시장은 정책금리가 **거의 그대로**일 것으로 반영하고 있습니다.")))
+    mt = pd.DataFrame([{"": "◀ 지금" if i == gi else "", "2년물 − 정책금리": r[2], "일수": r[3], "독립 덩어리": r[4], "6개월 안 인하%": r[5], "변화 없음%": r[6], "인상%": r[7]}
+                       for i, r in enumerate(fedpath.MARKET_TABLE)])
+    st.dataframe(mt, hide_index=True, width="stretch")
+    ui.note("과거(1999~2026)에 이 차이가 각 구간이었을 때, 이후 6개월 안에 정책금리가 0.2%p 이상 오르거나 내린 비율입니다. 시장이 반영한 방향은 대체로 맞았지만 "
+            "시점과 폭을 맞힌 것은 아니고, 독립 덩어리가 5~14개뿐입니다. 지금 값은 경계(0.5%p)에 가까워 인상 41~59%, 인하 7~16% 범위로 봅니다. 구간별 표는 2026-12-16 검정의 고정값입니다. "
+            "정확한 FOMC 회의별 확률은 선물시장(CME FedWatch)에서 보며 이 대시보드는 수집하지 않습니다.")
+
+_fed = (load("results/ai_guide.json") or {}).get("snapshot", {}).get("fed")
+if _fed:
+    fc = fedpath.counts(_fed)
+    with st.expander(f"방향 조건 — 인하 쪽 {fc['인하']['met']}/{fc['인하']['total']} · 인상·동결 쪽 {fc['인상·동결']['met']}/{fc['인상·동결']['total']} 충족 (검정 결과: 인하 쪽 예측력 없음)"):
+        fc1, fc2 = st.columns(2, gap="large")
+        for col, side, head in ((fc1, "인하", "**인하 쪽 조건 — 참고, 과거 인하 예측력 없음**"), (fc2, "인상·동결", "**인상·동결 쪽 조건 — 단서, 독립 표본 2~4개**")):
+            with col:
+                st.markdown(head)
+                st.dataframe(pd.DataFrame([{"": "✅" if c["met"] else ("–" if c["met"] is None else "·"), "조건": c["text"], "지금": c["now"], "기준": c["rule"]}
+                                           for c in _fed if c["side"] == side]), hide_index=True, width="stretch")
+        st.caption("인하 신호가 켜졌을 때 6개월 안 인하 비율은 23%로 꺼졌을 때(27%)와 같거나 낮았습니다. 인상 쪽은 켜졌을 때 91%가 인상으로 이어졌지만 새 인상 사이클을 미리 켠 사례는 2022·2026 두 번뿐입니다. "
+                   "조건 계산은 매일 장부에 기록해 앞으로의 표본 밖 검증에 씁니다(docs/AI_PROFITABILITY.md 2026-12-16).")
+
 st.markdown("#### 3년 추이")
 since = pd.Timestamp.now() - pd.DateOffset(years=3)
 c1, c2 = st.columns(2, gap="large")

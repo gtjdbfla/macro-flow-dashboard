@@ -89,6 +89,11 @@ try:
     snap["scenario"] = SN.evaluate(SN.inputs(R))
 except Exception as e:
     print("guide: 시나리오 조건 계산 실패", e)
+try:
+    from src.ai import fedpath as FP
+    snap["fed"] = FP.evaluate()
+except Exception as e:
+    print("guide: 연준 방향 조건 계산 실패", e)
 rows = G.append(DATA_DIR / "ledger" / "guide.jsonl", snap)
 G.annotate_since(snap["bubble"], rows)   # 장부에는 이미 기록됨. 화면용 켜진 날만 덧붙인다
 try:  # 장부(2026-11-20~)보다 오래 켜진 두 항목은 원자료로 시작일을 거슬러 계산한다
