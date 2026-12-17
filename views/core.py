@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import ui
-from src.ai import capex_guide, memory
+from src.ai import audit_grades, capex_guide, memory, portfolio
 from src.ai.scenario import SCENARIOS, counts
 from ui import badge, level_kind, load, load_parquet_dir, plot
 
@@ -86,7 +86,8 @@ st.markdown(
     + f'<div><span class="t">지난 비교일({chg.get("base") or "-"}) 이후 바뀐 것</span><br>'
     + ("<br>".join("· " + x for x in lines[:6]) if lines else "· 상태가 바뀐 항목 없음") + "</div>"
     + f'<div><span class="t">다음 분기점</span> {nx[0]} {nx[1]} → 조건 {nx[3]} 확인</div></div>', unsafe_allow_html=True)
-ui.note("시나리오 조건 충족 개수는 예측이 아니라 어느 갈래의 조건이 켜져 있는지 세는 것입니다. A(수요 유지)와 B(자금 경색·가격 하락)는 동시에 진행될 수 있습니다. "
+ui.note("'과거 점검' 열: 검증됨·없음은 1999~2026 QQQ 하락 점검(또는 2010~ SOXX 점검) 결과, 검정 불가는 자료가 3년 이하라 점검하지 못한 것입니다(대부분 AI 전용 자료). "
+        "시나리오 조건 충족 개수는 예측이 아니라 어느 갈래의 조건이 켜져 있는지 세는 것입니다. A(수요 유지)와 B(자금 경색·가격 하락)는 동시에 진행될 수 있습니다. "
         "판정 불가는 자료가 아직 없는 조건입니다(예: 1월 말 발표될 CAPEX 가이던스). 조건과 기준은 docs/AI_PROFITABILITY.md(2026-12-15)에 먼저 등록했습니다.")
 
 
@@ -104,6 +105,14 @@ def _core_cpi():
     return (s.pct_change(12, fill_method=None) * 100).dropna()
 
 
+def _core_cpi_mom():
+    d = load_parquet_dir("fredv_CPILFESL.parquet")
+    if d is None:
+        return pd.Series(dtype=float)
+    s = d.sort_values("available_at").drop_duplicates("date", keep="last").set_index("date")["value"].sort_index().asfreq("MS")
+    return (s.pct_change(1, fill_method=None) * 100).dropna()
+
+
 def _ago(s, months):
     past = s.loc[:s.index[-1] - pd.DateOffset(months=months)]
     return past.iloc[-1] if len(past) else np.nan
@@ -114,7 +123,7 @@ spread2 = (two - upper.reindex(two.index, method="ffill")).dropna() if len(two) 
 sahm = _fred("SAHMREALTIME")
 hy_low = hy.tail(252).min() if len(hy) else np.nan
 ROWS = [  # (이름, 시계열, 값 형식, 변화 형식, 기준선, 기준을 넘었나)
-    ("근원 CPI 전년비", _core_cpi(), "{:.2f}%", "{:+.2f}%p", "3개월 +0.2%p 이상 오르면 부담", lambda s: s.iloc[-1] - _ago(s, 3) >= 0.2),
+    ("근원 CPI 전월비", _core_cpi_mom(), "{:+.2f}%", "{:+.2f}%p", "월 0.2% 이상이면 부담, 0.3% 이상이면 빨강(조기경보 EW9)", lambda s: s.iloc[-1] >= 0.2),
     ("2년물 − 정책금리 상단", spread2, "{:+.2f}%p", "{:+.2f}%p", "0보다 크면 시장이 추가 인상 쪽을 반영", lambda s: s.iloc[-1] > 0),
     ("10년물 국채", ten, "{:.2f}%", "{:+.2f}%p", "5% 넘으면 경고(조기경보 EW1)", lambda s: s.iloc[-1] >= 5.0),
     ("하이일드 스프레드", hy, "{:.2f}%", "{:+.2f}%p", f"1년 최저 {hy_low:.2f}%보다 +1.0%p면 악화 신호, +1.5%p면 시나리오 B1", lambda s: s.iloc[-1] - hy_low >= 1.0),
@@ -122,17 +131,48 @@ ROWS = [  # (이름, 시계열, 값 형식, 변화 형식, 기준선, 기준을 
      f"삼의 법칙 0.5 이상이면 침체 신호(현재 {sahm.iloc[-1]:+.2f})" if len(sahm) else "삼의 법칙 0.5 이상이면 침체 신호",
      lambda s: bool(len(sahm)) and sahm.iloc[-1] >= 0.3),
 ]
-st.markdown("### 1. 매크로 흐름")
+st.markdown("### 1. 매크로 사이클과 흐름")
+from scoring import policy_cycle
+from src.ai import fedpath
+_pc = policy_cycle.summary()
+_mg = fedpath.market_gap()
+if _pc:
+    _kind = {"긴축 진행": "bad", "고점 동결(긴축 유지)": "warn", "완화 진행": "good", "저점 동결(완화 유지)": "mid"}.get(_pc["phase"], "mid")
+    _word = "인상" if _pc["dir"] > 0 else "인하"
+    _lines = [f"**지금**: 정책금리 상단 {_pc['rate']:.2f}%. {_pc['first']:%Y-%m-%d}부터 {_word} {_pc['n']}회({_pc['bp']:+d}bp), 마지막 {_word} {_pc['last']:%Y-%m-%d}."]
+    if _mg:
+        _r = fedpath.MARKET_TABLE[_mg[1]]
+        _lines.append(f"**시장 반영**: 2년물 − 정책금리 상단 {_mg[0]:+.2f}%p → 과거 이 구간에서 6개월 안에 인상 {_r[7]}% · 동결 {_r[6]}% · 인하 {_r[5]}%.")
+    lo, md, hi = _pc["past_months"]
+    _lines.append(f"**과거 {_word} 사이클 {_pc['past_n']}번(1989년 이후)**: 기간 {lo:.0f}~{hi:.0f}개월(중앙 {md:.0f}), 횟수 {_pc['past_moves'][0]}~{_pc['past_moves'][2]}회(중앙 {_pc['past_moves'][1]}), "
+                  f"폭 {_pc['past_bp'][0]}~{_pc['past_bp'][2]}bp(중앙 {_pc['past_bp'][1]}). 이번은 {_pc['months_in_cycle']:.0f}개월, {_pc['n']}회, {abs(_pc['bp'])}bp.")
+    if "real" in _pc:
+        ends = _pc.get("real_at_end", [])
+        _lines.append(f"**실질 정책금리**(상단 − 근원 PCE 전년비): {_pc['real']:+.2f}%p({_pc['real_asof']:%Y-%m}, 1990년 이후 {_pc['real_pct'] * 100:.0f}백분위)"
+                      + (f". 과거 {_word} 사이클이 끝날 때 {min(ends):+.1f}~{max(ends):+.1f}%p, 최근 두 번은 {ends[-2]:+.1f}·{ends[-1]:+.1f}%p." if len(ends) >= 2 else "."))
+    if "if_last" in _pc and _pc["dir"] > 0:
+        h, d_ = _pc["hold"], _pc["if_last"]
+        _lines.append(f"**언제 풀리나(참고)**: {_pc['last']:%Y-%m} 인상이 마지막이라면, 과거 마지막 인상 뒤 첫 인하까지 {h[0]:.0f}~{h[2]:.0f}개월(중앙 {h[1]:.0f}) → "
+                      f"{d_[0]:%Y-%m}~{d_[2]:%Y-%m}(중앙 {d_[1]:%Y-%m}). 인상이 더 이어지면 그만큼 늦어집니다.")
+    elif "if_last" in _pc:
+        h, d_ = _pc["hold"], _pc["if_last"]
+        _lines.append(f"**다음 인상까지(참고)**: 과거 마지막 인하 뒤 첫 인상까지 {h[0]:.0f}~{h[2]:.0f}개월(중앙 {h[1]:.0f}) → {d_[0]:%Y-%m}~{d_[2]:%Y-%m}.")
+    if "bs_13w" in _pc:
+        _lines.append(f"**연준 자산**: 13주 {_pc['bs_13w']:+.1%} " + ("(축소 중)" if _pc["bs_13w"] < -0.005 else ("(확대 중)" if _pc["bs_13w"] > 0.005 else "(거의 그대로)")) + ".")
+    st.markdown(f"**연준 사이클** {badge(_pc['phase'], _kind)}<br>" + "<br>".join("· " + x for x in _lines), unsafe_allow_html=True)
+    ui.note("국면 이름은 마지막 금리 변경의 방향과 그 뒤 지난 기간으로 정합니다(4개월 넘게 움직이지 않으면 '동결'). 정책금리는 2008년까지 목표금리, 이후 목표 범위 상단입니다. "
+            "'언제 풀리나'는 과거 사이클 길이를 이번 마지막 변경일에 더한 참고 범위이지 예측이 아닙니다. 과거 인상 사이클은 6번뿐이고 시대마다 중립금리 수준이 달라 실질금리 비교도 대략적입니다. "
+            "사이클 전체 표와 차트는 '매크로' 페이지에 있습니다.")
 st.caption("다섯 지표 모두 올라갈수록 주식과 AI 투자 자금에 불리합니다. 3개월 변화가 방향이고, 오른쪽 기준선을 넘으면 판단이 바뀝니다.")
-W = [1.5, 0.9, 0.9, 2.0, 2.6]
-for c, t in zip(st.columns(W), ["지표", "지금", "3개월", "12개월 추이", "기준선"]):
+W = [1.5, 0.9, 0.9, 2.0, 2.6, 0.9]
+for c, t in zip(st.columns(W), ["지표", "지금", "3개월", "12개월 추이", "기준선", "하락 구분력"]):
     c.markdown(f"<span class='muted'>{t}</span>", unsafe_allow_html=True)
 for i, (name, s, fmt, dfmt, rule, crossed) in enumerate(ROWS):
     if len(s) < 2:
         continue
     d3 = s.iloc[-1] - _ago(s, 3)
     col = "#e5484d" if d3 > 0 else "#22a55a"
-    c1, c2, c3, c4, c5 = st.columns(W, vertical_alignment="center")
+    c1, c2, c3, c4, c5, c6 = st.columns(W, vertical_alignment="center")
     c1.markdown(f"**{name}**")
     c2.markdown(f"{fmt.format(s.iloc[-1])}<br><span class='muted' style='font-size:.75rem'>{s.index[-1]:%Y-%m-%d}</span>", unsafe_allow_html=True)
     c3.markdown(f"<span style='color:{col}'>{'▲' if d3 > 0 else '▼'} {dfmt.format(d3)}</span>", unsafe_allow_html=True)
@@ -143,13 +183,15 @@ for i, (name, s, fmt, dfmt, rule, crossed) in enumerate(ROWS):
         fig.update_yaxes(visible=False)
         plot(fig, 52, legend=False, key=f"core_spark_{i}")
     c5.markdown((badge("기준 넘음", "bad") + " " if crossed(s) else "") + rule, unsafe_allow_html=True)
-from src.ai import fedpath
-_mg = fedpath.market_gap()
-if _mg:
-    _gap, _gi, _t2, _up = _mg
-    _r = fedpath.MARKET_TABLE[_gi]
-    st.markdown(f"연준: 2년물 {_t2:.2f}% − 정책금리 상단 {_up:.2f}% = **{_gap:+.2f}%p**. 과거 이 구간에서 6개월 안에 인하 {_r[5]}% · 변화 없음 {_r[6]}% · 인상 {_r[7]}%였습니다 "
-                "<span class='muted'>(시장이 반영한 방향은 대체로 맞았지만 시점은 못 맞힘, '매크로' 페이지)</span>", unsafe_allow_html=True)
+    _g = audit_grades.grade(audit_grades.MACRO_ROW_KEY.get(name)) or audit_grades.UNTESTED
+    c6.markdown(badge(_g, {"검증됨": "good", "단서": "warn"}.get(_g, "mid")), unsafe_allow_html=True)
+_spx = next((t for t in ew.get("trend", []) if t["ticker"] == "^GSPC"), None)
+_br = next((i for i in ew.get("indicators", []) if i["id"] == "EW7"), None)
+if _spx and _br:
+    st.markdown("시장 위험 신호(과거 구분력 확인): "
+                f"S&P 500 200일선 {'이탈' if _spx['state'] == '이탈' else '위'} ({_spx['pct_vs_200d']:+.1%}) {badge('검증됨', 'good')} · "
+                f"ETF 200일선 위 비율 {_br['value']:.0%} {badge('검증됨', 'good')} "
+                "<span class='muted'>(이미 내려온 뒤 켜지는 지표라 하락을 미리 알린 것은 아님)</span>", unsafe_allow_html=True)
 lv_tbl = load("results/risk_gauge_levels.parquet")
 if risk and lv_tbl is not None and risk.get("level") in set(lv_tbl.level):
     r = lv_tbl.set_index("level").loc[risk["level"]]
@@ -157,7 +199,9 @@ if risk and lv_tbl is not None and risk.get("level") in set(lv_tbl.level):
     st.markdown(f"시장 스트레스 **{risk['level']}**({risk['score'] * 100:.0f}/100, S&P 500 고점 대비 {risk['spx_dd']:+.1%}, VIX {risk['vix']:.1f}). "
                 f"과거 이 구간에서 6개월 뒤 평균 수익률은 {r.ret6_mean:+.1%}로 평소와 비슷했지만, 그사이 평균 최대 낙폭은 {r.dd_mean:.1%}였고 "
                 f"15% 넘게 빠진 경우가 {r.p_bad:.0%}(전체 {base:.0%})였습니다. **방향보다 흔들림이 커지는 구간**입니다.")
-ui.note("물가·금리·고용은 FRED, 하이일드는 ICE BofA 지수입니다. 근원 CPI는 발표 당시 값(수정 전)으로 계산합니다. 시장 스트레스 통계는 겹치는 기간이 많고 독립 급락 사례가 적어 "
+ui.note("'하락 구분력'은 과거(1999~2026)에 이 지표가 켜진 날 뒤 63거래일 안에 QQQ가 −10% 이하로 빠진 비율을 꺼진 날과 비교한 점검 결과입니다(검증됨·단서·없음, 규칙과 전체 표는 '매크로' 페이지). "
+        "'없음'은 하락 시점을 알려 주지 못했다는 뜻이고, 물가·금리처럼 연준 경로를 설명하는 역할까지 없다는 뜻은 아닙니다. 하이일드는 FRED가 3년치만 줘서 검정하지 못했습니다. "
+        "물가·금리·고용은 FRED, 하이일드는 ICE BofA 지수입니다. 근원 CPI는 발표 당시 값(수정 전)으로 계산합니다. 시장 스트레스 통계는 겹치는 기간이 많고 독립 급락 사례가 적어 "
         "구분력이 제한적입니다(AUC 약 0.56). 조기경보 전체, 코스피·외국인 수급, 금융여건지수는 '매크로 상세'에 있습니다.")
 
 
@@ -167,7 +211,27 @@ def _worst(ids):
     return max((lv.get(i, "정상") for i in ids), key=lambda x: order.get(x, 0))
 
 
-st.markdown("### 2. AI 수익성")
+st.markdown("### 2. AI 투자 숫자")
+from src.ai import numbers as ai_numbers
+try:
+    _an = ai_numbers.annual()
+    _qt = ai_numbers.quarterly()
+    _tw = ai_numbers.taiwan_monthly(3)
+    st.markdown("**연간 CAPEX**(억 달러, 달력 연도) — 빅테크 4사(MSFT·GOOGL·AMZN·META)와 빚으로 짓는 쪽(Oracle·CoreWeave)")
+    st.dataframe(_an.round(0), hide_index=True, width="stretch")
+    st.markdown("**분기별 숫자**(억 달러, %는 전년 대비)")
+    _fmt = _qt.copy().astype(object)
+    for i in _qt.index:
+        _fmt.loc[i] = [("" if pd.isna(v) else (f"{v:+.0f}%" if "%" in i else f"{v:,.0f}")) for v in _qt.loc[i]]
+    st.dataframe(_fmt, width="stretch")
+    if len(_tw):
+        st.markdown("대만 AI 서버·부품 공급망 " + str(int(_tw.n.iloc[-1])) + "사 월매출 전년 대비: " + " · ".join(f"{i:%Y-%m} {r['전년 대비 %']:+.0f}%" for i, r in _tw.iterrows()))
+    ui.note("모두 회사 전체 재무(SEC 공시)라 AI에만 쓴 금액이 아닙니다. 빅테크 CAPEX에는 일반 데이터센터·물류 등이 섞입니다. 회계 분기가 다른 회사(Oracle·NVIDIA·Micron)는 분기 중간 시점이 속한 달력 분기에 넣었습니다. "
+            "수주잔고는 MSFT·GOOGL·ORCL·CRWV 합(Amazon·Meta는 공시 형식이 달라 제외). BEA는 정부 국민계정의 미국 컴퓨터·주변기기 설비투자(연율)입니다. 대만 공급망은 TWSE 월매출(Quanta·Wiwynn 등). "
+            "올해 연간 수치는 공시된 분기까지의 합이고, 전년 대비는 작년 같은 분기 수와 비교했습니다.")
+except Exception as e:
+    st.caption(f"AI 숫자판을 만들지 못했습니다: {type(e).__name__}")
+st.markdown("**상태 요약**")
 rows, chip = [], None
 if B is not None:
     c = cloud.set_index("ticker") if cloud is not None else pd.DataFrame()
@@ -204,7 +268,8 @@ st.markdown("<table class='bt'><tr><th style='width:8%'>층</th><th>핵심 숫�
             + "</table>", unsafe_allow_html=True)
 ui.note("수요: NVIDIA·클라우드는 SEC 공시. 회수: 빅테크 4사(MSFT·GOOGL·AMZN·META) 최근 12개월 합. 자금: Oracle 가산금리는 공시에 값이 없어 "
         "발행 수익률 − 같은 만기 국채 금리로 추정, CoreWeave 런웨이는 현금 ÷ (FCF 적자 + 12개월 만기). 가격: GPU 임대가는 06.ai 게시가격, "
-        "메모리는 DRAMeXchange 현물가(계약가·HBM 아님). 회사별 상세, 점검표, 순환 구조는 'AI 수익성 상세'에 있습니다.")
+        "메모리는 DRAMeXchange 현물가(계약가·HBM 아님). 이 줄들은 상태를 설명하는 값이며, 공시 분기 기준 AI 지표(FCF 감소, CAPEX÷영업현금흐름 등)가 이후 반도체(SOXX) 하락을 "
+        "미리 알린다는 근거는 2010년 이후 자료에서 확인되지 않았습니다(AI 수익성 페이지 점검표). 회사별 상세, 점검표, 순환 구조는 'AI 수익성' 페이지에 있습니다.")
 
 # ── 3. 연결 ────────────────────────────────────────────────────────────────
 st.markdown("### 3. 연결 — 매크로가 AI 투자에 닿는 경로")
@@ -236,7 +301,8 @@ if conds:
             st.markdown(f"**{k}. {name}** — {v['met']}/{v['known']} 충족"
                         + (f" <span class='muted'>(판정 불가 {v['total'] - v['known']})</span>" if v["total"] > v["known"] else ""), unsafe_allow_html=True)
             st.caption(desc)
-            t = pd.DataFrame([{"": mark[x["met"]], "조건": x["text"], "지금": x["now"], "기준": x["rule"] + (f" · {x['gap']}" if x["gap"] else "")}
+            t = pd.DataFrame([{"": mark[x["met"]], "조건": x["text"], "지금": x["now"], "기준": x["rule"] + (f" · {x['gap']}" if x["gap"] else ""),
+                               "과거 점검": audit_grades.SCENARIO_GRADE.get(x["id"], "").split("(")[0]}
                               for x in conds if x["scenario"] == k])
             st.dataframe(t, hide_index=True, width="stretch")
 else:
@@ -267,5 +333,41 @@ if hp is not None:
     pt = pd.DataFrame({"종목": h.name, "고점 대비%": (h.dd_52w * 100).round(1), "1개월%": (h.ret_1m * 100).round(1),
                        "200일선 추세": h.ticker.map(trend).fillna("-"), "묶여 있는 연결 고리": h.ticker.map(EXPOSURE).fillna("")})
     st.dataframe(pt.sort_values("고점 대비%"), hide_index=True, width="stretch")
-    st.caption(f"기준일 {pd.to_datetime(hp.last_date).max():%Y-%m-%d}, 수정주가 종가. 모두 같은 AI 투자 사슬에 묶여 있어 같은 신호에 함께 움직입니다. "
+    st.caption(f"기준일 {pd.to_datetime(hp.last_date).max():%Y-%m-%d}, 수정주가 종가. 같은 AI 투자 사슬에 묶여 있어 같은 신호에 영향을 받지만, 종목끼리의 상관은 아래처럼 중간 수준입니다. "
                "일반 정보이며 투자 조언이 아닙니다.")
+
+    @st.cache_data(show_spinner=False, ttl=3600)
+    def _port_returns(_stamp):
+        return portfolio.krw_returns(lambda t: load_parquet_dir(f"px_{t}.parquet"))
+
+    with st.expander("포트폴리오 위험 — 비중을 넣어 보세요(입력값은 저장되지 않습니다)"):
+        try:
+            R = _port_returns(str(hp.last_date.max()) if hasattr(hp.last_date, "max") else "")
+            st.caption("비중은 서로의 상대 비율만 쓰므로 합이 100이 아니어도 됩니다. 기본값은 동일 비중(예시일 뿐 보유 비중이 아닙니다).")
+            wcols = st.columns(len(R.columns))
+            w = pd.Series({c: wc.number_input(c, 0.0, 1000.0, 1.0 if True else 0.0, step=1.0, key=f"pw_{c}") for c, wc in zip(R.columns, wcols)})
+            if w.sum() > 0:
+                r = portfolio.stats(R, w)
+                st.markdown(f"비중 기준 **연 변동성 {r['vol']:.0%}** (종목 평균 {r['avg_vol']:.0%}, 분산 효과 {(r['avg_vol'] - r['vol']) * 100:.0f}%p) · "
+                            f"**최대 낙폭 {r['maxdd']:.0%}** · 최악 5% 날 평균 **{r['worst_day']:.1%}**(하루, {r['worst_n']}일) · "
+                            f"실질 독립 베팅 약 **{r['effective_bets']:.1f}개**(6종목 중) · 가장 큰 공통 요인이 변동의 {r['pc1']:.0%} 설명")
+                rs = pd.DataFrame({"비중%": (r["weights"] * 100).round(0), "위험 기여%": (r["risk_share"] * 100).round(0),
+                                   "연 변동성%": (R.std() * np.sqrt(252) * 100).round(0), "공통 구간 최대낙폭%": [round(((1 + R[c]).cumprod() / (1 + R[c]).cumprod().cummax() - 1).min() * 100) for c in R.columns]})
+                st.dataframe(rs, width="stretch")
+                st.markdown("**상관계수**(원화 환산 일간 수익률)")
+                st.dataframe(R.corr().round(2), width="stretch")
+                hy_s = _fred("BAMLH0A0HYM2")
+                if len(hy_s):
+                    st.markdown("**신용 스프레드가 움직일 때**(20거래일 수익률 평균, 지난 3년)")
+                    st.dataframe(portfolio.stress_20d(lambda t: load_parquet_dir(f"px_{t}.parquet"), hy_s), hide_index=True, width="stretch")
+                st.caption(f"공통 구간 {r['span'][0]:%Y-%m-%d}~{r['span'][1]:%Y-%m-%d}({r['span'][2]}거래일, 가장 늦게 상장한 KODEX 미국AI광통신 기준)로 짧아서 최대 낙폭·최악의 날은 대략적인 값입니다. "
+                           "한국 종목은 미국 장이 열리기 전에 마감해 한국–미국 같은 날 상관이 낮게 나오는 경향이 있습니다. 위험 기여는 비중×공분산 기준입니다. "
+                           "신용 스프레드 표는 겹치는 구간이라 독립 사건이 3~5개뿐이고 같은 시기에 함께 움직인 관계이지 신용이 먼저 움직인다는 뜻은 아닙니다. 투자 조언이 아닙니다.")
+            st.markdown("**과거 약세장에서 얼마나 빠졌나**(원화 환산, 시작→끝. 2026-12-17 점검, 고정값)")
+            st.dataframe(pd.DataFrame(portfolio.STRESS_EPISODES, columns=portfolio.STRESS_COLS), hide_index=True, width="stretch")
+            st.markdown("**낙폭 −40% 이상 에피소드와 회복 기간**")
+            st.dataframe(pd.DataFrame(portfolio.DRAWDOWN_HISTORY, columns=["종목", "고점", "저점", "낙폭", "고점→저점(일)", "회복"]), hide_index=True, width="stretch")
+            st.caption("광통신·전력 열은 보유 종목(KODEX·AIPO)의 역사가 짧아 비슷한 개별 종목 평균(LITE·COHR·CIEN / VRT·ETN·PWR)으로 대신한 것이고 실제 보유 종목이 아닙니다. Fermi는 역사가 짧아 점검하지 못했습니다. "
+                       "원화 환산이라 달러 기준 숫자와 다릅니다(원화가 강해지면 미국 종목 손실이 커짐). 과거 낙폭이 앞으로의 낙폭을 정해 주지는 않습니다.")
+        except Exception as e:
+            st.caption(f"포트폴리오 위험을 계산하지 못했습니다: {type(e).__name__}")

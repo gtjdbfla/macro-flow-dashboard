@@ -6,6 +6,7 @@ import streamlit as st
 
 import risk_view
 import ui
+from src.ai import audit_grades
 from ui import load, load_parquet_dir, plot
 
 meta = load("views/meta.json")
@@ -60,6 +61,31 @@ if rows:
     ui.note("PPI는 기업이 받는 가격(도매)이라 소비자 물가(CPI·PCE)보다 먼저 움직이는 경향이 있다고 알려져 있지만, 이 대시보드에서 선행성을 검증하지는 않았습니다. "
             "PPI는 발표 당시 값(수정 전)으로 계산했고, 연준이 목표로 보는 물가는 근원 PCE입니다. 개별 월 값은 변동이 커서 3개월 방향과 함께 봐야 합니다.")
 
+st.markdown("#### 연준 사이클 — 1989년 이후 인상·인하 국면")
+from scoring import policy_cycle
+_rate = policy_cycle.policy_rate()
+_cy = policy_cycle.cycles(_rate)
+_rr = policy_cycle.real_rate()
+if len(_cy):
+    fig = go.Figure()
+    for _, c in _cy.iterrows():
+        x1 = c["next_first"] if pd.notna(c["next_first"]) else _rate.index[-1]
+        fig.add_vrect(x0=c["first"], x1=c["last"] if c["last"] > c["first"] else c["first"] + pd.Timedelta(days=20),
+                      fillcolor="rgba(229,72,77,0.15)" if c["dir"] > 0 else "rgba(34,165,90,0.15)", line_width=0)
+    r_ = _rate.loc["1989-06":]
+    fig.add_scatter(x=r_.index, y=r_.values, name="정책금리(상단)", mode="lines", line=dict(shape="hv", width=2.4, color="#334155"))
+    t2 = _fred("DGS2").loc["1989-06":]
+    fig.add_scatter(x=t2.index, y=t2.values, name="2년물", mode="lines", line=dict(width=1.2, color="#5b8def"))
+    if len(_rr):
+        fig.add_scatter(x=_rr.index, y=_rr.core_pce, name="근원 PCE 전년비", mode="lines", line=dict(width=1.2, color="#e08a1e", dash="dot"))
+    plot(fig, 320, key="macro_policy_cycle")
+    tb = _cy.assign(방향=_cy.dir.map({1: "인상", -1: "인하"}), 시작=_cy["first"].dt.strftime("%Y-%m"), 끝=_cy["last"].dt.strftime("%Y-%m"),
+                    다음_반대방향=_cy["next_first"].dt.strftime("%Y-%m").fillna("—"))
+    tb = tb.rename(columns={"n": "횟수", "bp": "폭(bp)", "start_rate": "시작 금리", "end_rate": "끝 금리", "months": "기간(개월)", "hold_months": "끝→반대 방향(개월)"})
+    st.dataframe(tb[["방향", "시작", "끝", "횟수", "폭(bp)", "시작 금리", "끝 금리", "기간(개월)", "다음_반대방향", "끝→반대 방향(개월)"]].iloc[::-1], hide_index=True, width="stretch")
+    ui.note("빨간 띠는 인상 기간, 초록 띠는 인하 기간입니다. 같은 방향의 연속된 변경을 한 사이클로 묶었습니다(2008년까지 목표금리, 이후 목표 범위 상단). "
+            "'끝→반대 방향'은 사이클의 마지막 변경 뒤 반대 방향 첫 변경까지 걸린 기간으로, 핵심 현황의 '언제 풀리나' 참고 범위가 여기서 나옵니다. 1997년 인상은 1회뿐인 짧은 사이클입니다.")
+
 st.markdown("#### 연준 경로 — 시장이 지금 반영한 것")
 from src.ai import fedpath
 _mg = fedpath.market_gap()
@@ -87,6 +113,14 @@ if _fed:
                                            for c in _fed if c["side"] == side]), hide_index=True, width="stretch")
         st.caption("인하 신호가 켜졌을 때 6개월 안 인하 비율은 23%로 꺼졌을 때(27%)와 같거나 낮았습니다. 인상 쪽은 켜졌을 때 91%가 인상으로 이어졌지만 새 인상 사이클을 미리 켠 사례는 2022·2026 두 번뿐입니다. "
                    "조건 계산은 매일 장부에 기록해 앞으로의 표본 밖 검증에 씁니다(docs/AI_PROFITABILITY.md 2026-12-16).")
+
+with st.expander("지표 구분력 점검표 전체 (2026-12-17)"):
+    at = pd.DataFrame([{"등급": a[8], "지표": a[0], "켜진 날%": a[1], "독립 덩어리": a[2], "켜졌을 때 −10%↓ %": a[3], "꺼졌을 때 %": a[4], "배율": a[5],
+                        "구간별 배율(1999~2009/2010~2019/2020~)": a[6], "이후 6개월 QQQ 수익률 켜짐/꺼짐 %": a[7]} for a in audit_grades.AUDIT.values()])
+    st.dataframe(at, hide_index=True, width="stretch")
+    ui.note("신호가 켜진 날 뒤 63거래일 안에 QQQ가 −10% 이하로 빠진 비율(전체 평균 23.9%)을 꺼진 날과 비교했습니다. 검증됨은 배율 1.3 이상·세 구간 모두 1.2 이상·독립 덩어리 8 이상, 단서는 배율 1.3 이상이고 두 구간 이상에서 1 초과입니다. "
+            "200일선 이탈과 ETF 호흡은 이미 내려온 뒤 켜지는 지표라 하락을 미리 알린 것이 아닙니다. 실업률·삼의 법칙·청구는 2020년 이후 반대였고(코로나가 빠르게 회복), VIX는 높을 때 이후 6개월 수익률이 오히려 높았습니다. "
+            "하이일드는 FRED가 3년치만 줘서 검정하지 못했습니다. 같은 과거로 기준을 보고 검정했으므로 표본 밖 검증이 아닙니다.")
 
 st.markdown("#### 3년 추이")
 since = pd.Timestamp.now() - pd.DateOffset(years=3)
@@ -118,7 +152,11 @@ if ew_:
                "규칙은 docs/AI_PROFITABILITY.md(2026-11-24 사전 등록).")
     e1, e2 = st.columns([1.6, 1], gap="large")
     with e1:
-        et = pd.DataFrame([{"": dot[i["level"]], "지표": i["name"], "상태": i["detail"], "과거 −10% 비율": "미검증" if i.get("hist_hit") is None else f"{i['hist_hit']:.0%}" + (f" ({i['hist_note']})" if i.get("hist_note") else ""),
+        def _aud(i):
+            k = audit_grades.EW_KEY.get(i["id"])
+            a = audit_grades.AUDIT.get(k) if k else None
+            return (a[8], f"{a[3]}% vs {a[4]}%") if a else (audit_grades.EW_NOTE.get(i["id"], ""), "")
+        et = pd.DataFrame([{"": dot[i["level"]], "지표": i["name"], "상태": i["detail"], "하락 구분력": _aud(i)[0], "켜짐 vs 꺼짐(QQQ −10%↓)": _aud(i)[1],
                            "기준일": i.get("asof") or ""} for i in ew_["indicators"]])
         st.dataframe(et, hide_index=True, width="stretch", height=410)
     with e2:
@@ -132,8 +170,8 @@ if ew_:
                      f"{'50일선이 200일선 아래(데스크로스)' if x['death_cross'] else '50일선이 200일선 위'}")
         if "nfci" in a:
             st.write(f"시카고 연준 금융여건지수 {a['nfci']['value']:+.2f} (0보다 크면 평균보다 긴축)")
-        ui.note(f"'과거 −10% 비율'은 2000년 이후 이 신호가 켜진 날 뒤 63거래일 안에 QQQ가 10% 이상 빠진 비율입니다(아무 날이나 고르면 {ew_.get('base_rate', 0.238):.0%}). "
-                "사후 분석이고 독립 사건이 적어 참고용입니다. 빨강이 많다고 하락이 온다는 뜻은 아닙니다. ")
+        ui.note("'하락 구분력'은 신호가 켜진 날 뒤 63거래일 안에 QQQ가 −10% 이하로 빠진 비율을 꺼진 날과 비교한 점검 결과(1999~2026, 전체 평균 24%)이며 등급 규칙은 docs/AI_PROFITABILITY.md(2026-12-17)에 있습니다. "
+                "표에서 '켜짐'은 노랑 이상 기준입니다. 빨강이 많다고 하락이 온다는 뜻은 아닙니다.")
         ui.note("지표별 기준일이 다릅니다. 코스피와 외국인 수급은 한국 장 마감 후 갱신돼 하루 늦을 수 있습니다. 미입력 항목(빅테크 CAPEX 가이던스)은 수기 입력이 필요합니다.")
     st.markdown("**추세 상태판** — 200일선 아래 3거래일 연속 마감하면 '이탈', 위로 3거래일 연속이면 '복귀'")
     tt = pd.DataFrame([{"보유": "★" if t["owned"] else "", "대상": t["name"], "상태": t["state"], "전환일": t.get("since") or "",
