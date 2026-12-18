@@ -45,6 +45,9 @@ def quarterly(n=6, d=None) -> pd.DataFrame:
     rows["6사 CAPEX 합계"] = (big4 + infra) / 1e8
     rows["빅테크 4사 영업현금흐름"] = ocf / 1e8
     rows["빅테크 4사 잉여현금흐름"] = (ocf - big4) / 1e8
+    da = cont(pd.concat([_q(d, t, "da") for t in BIG4], axis=1).dropna().sum(axis=1))
+    rows["빅테크 4사 감가상각"] = da / 1e8
+    rows["  감가상각 전년 대비 %"] = yoy(da)
     for t, nm in (("NVDA", "NVIDIA 매출"), ("MU", "Micron 매출")):
         s = cont(_q(d, t, "revenue"))
         rows[nm] = s / 1e8
@@ -108,3 +111,19 @@ def taiwan_monthly(n=6) -> pd.DataFrame:
     g["전년 대비 %"] = (g.rev / g.prior - 1) * 100
     g["월매출(억 대만달러)"] = g.rev / 1e5   # 천 대만달러 → 억
     return g.tail(n)[["월매출(억 대만달러)", "전년 대비 %", "n"]]
+
+
+# 실적 발표 직후 10-Q가 SEC에 올라오기 전의 회사 발표치(수기). 10-Q가 들어오면 분기 표가 자동으로 대신하므로 오래된 행은 지운다.
+# (회사, 분기, 항목, 값, 출처)
+MU_Q1FY27 = "https://investors.micron.com/news/press-release/2026/Micron-Technology-Inc--Reports-Record-Results-for-the-First-Quarter-of-Fiscal-2027/default.aspx"
+MU_Q1FY27_REMARKS = "https://s25.q4cdn.com/621799436/files/doc_financials/2027/q1/Q1FY27-Prepared-Remarks.pdf"
+RECENT_RELEASES = (
+    ("Micron", "회계 1분기(9~11월, 2026-12-03 종료)", "매출", "636억 달러(직전 분기 +17%, 전년 +366%). 가이던스 615억±15억 상회", MU_Q1FY27),
+    ("Micron", "회계 1분기", "DRAM / NAND 매출", "DRAM 465억(73%, 직전 +17%) · NAND 166억(26%, +18%)", MU_Q1FY27_REMARKS),
+    ("Micron", "회계 1분기", "가격", "DRAM 평균가 약 +10%(직전 분기 대비), NAND 20%대 초반 상승. 출하량 DRAM 한 자릿수 중반 증가, NAND 소폭 감소", MU_Q1FY27_REMARKS),
+    ("Micron", "회계 1분기", "마진·현금", "매출총이익률 87.0%(비GAAP), 영업이익률 82.9%(GAAP). 영업현금흐름 482억, 순CAPEX 117억, 재고일수 115일(−14일)", MU_Q1FY27),
+    ("Micron", "회계 1분기", "장기 계약", "장기 공급계약 29건(직전 19건). 계약 잔고(RPO) 약 1,720억, 고객이 낸 보증금 등 누적 410억", MU_Q1FY27_REMARKS),
+    ("Micron", "회계 2분기 가이던스", "매출·마진", "매출 680억±15억, 매출총이익률 약 87%. 상반기 CAPEX 약 240억(기존 예상보다 낮음), 하반기는 더 높음", MU_Q1FY27_REMARKS),
+    ("Micron", "전망(회사 견해)", "수급", "HBM 2027년 물량 가격·수량 확정 완판. 업계 HBM 시장 2027년 약 3배(2,000억 달러 근접). DRAM 수급은 2027·2028년이 2026년보다 더 빡빡. "
+     "다만 수출 허가·데이터센터 규제와 자금 조달·소비자 수요 약세가 수요 전망에 영향(특히 NAND 단기)", MU_Q1FY27_REMARKS),
+)

@@ -28,12 +28,11 @@ OUTLOOK = {"caution": ("신중", "warn"), "mixed": ("혼재", "mid"), "supportiv
 
 # 직접 관리하는 일정(날짜가 바뀌면 손으로 고친다). 마지막 칸은 이 일정이 확인하는 시나리오 조건.
 EVENTS = (
-    ("2026-12 중순~말", "Oracle 2분기 10-Q", "RPO 감소 사유(상무부 원격 접속 규정으로 빠진 계약), 미개시 리스, 공급사 금융·고객 선결제", "B2"),
-    ("2026-12-17", "Micron 회계 1분기 실적(미국 장 마감 후)", "가이던스(매출 615억±15억 달러·총마진 약 86%) 달성, 다음 분기 가이던스, 계약가 발언", "B4"),
     ("2026-12-31", "Fermi 착공 통지 기한", "보유 종목 개별 사건", "—"),
     ("2027-01 말~02 초", "빅테크 4사 4분기 실적", "2027 CAPEX 가이던스 vs FCF 0이 되는 증가율, 영업현금흐름. 가장 중요한 분기점", "A4"),
     ("2027-1분기", "Nscale Monarch 금융 마감(회사 기대 시점)", "NVIDIA 보증 여부, Anthropic 계약 유지. 지연되면 네오클라우드 자금 경색 신호", "B3"),
     ("2027-02 말", "NVIDIA 4분기 실적", "고객 지원성 약정 비율, 매출채권 회수 기간, 내부통제 결함 개선", "A3"),
+    ("2027-03 하순", "Micron 회계 2분기 실적", "가이던스(매출 680억±15억·마진 87%) 달성, DRAM 계약가 방향 vs 현물가 하락", "B4"),
 )
 EVENTS = tuple(tuple(e) + ("—",) * (4 - len(e)) for e in EVENTS)  # 관련 조건을 빠뜨린 3칸 행도 표시되게
 NEXT_EVENT = 1  # 결론 상자에 보여 줄 다음 분기점(EVENTS 순번, 손으로 고친다)
@@ -226,6 +225,9 @@ try:
     st.dataframe(_fmt, width="stretch")
     if len(_tw):
         st.markdown("대만 AI 서버·부품 공급망 " + str(int(_tw.n.iloc[-1])) + "사 월매출 전년 대비: " + " · ".join(f"{i:%Y-%m} {r['전년 대비 %']:+.0f}%" for i, r in _tw.iterrows()))
+    with st.expander("최근 실적 발표(10-Q 공시 전 회사 발표치)", expanded=True):
+        _rl = pd.DataFrame(ai_numbers.RECENT_RELEASES, columns=["회사", "분기", "항목", "내용", "출처"])
+        st.dataframe(_rl, hide_index=True, width="stretch", column_config={"출처": st.column_config.LinkColumn("원문", display_text="열기")})
     ui.note("모두 회사 전체 재무(SEC 공시)라 AI에만 쓴 금액이 아닙니다. 빅테크 CAPEX에는 일반 데이터센터·물류 등이 섞입니다. 회계 분기가 다른 회사(Oracle·NVIDIA·Micron)는 분기 중간 시점이 속한 달력 분기에 넣었습니다. "
             "수주잔고는 MSFT·GOOGL·ORCL·CRWV 합(Amazon·Meta는 공시 형식이 달라 제외). BEA는 정부 국민계정의 미국 컴퓨터·주변기기 설비투자(연율)입니다. 대만 공급망은 TWSE 월매출(Quanta·Wiwynn 등). "
             "올해 연간 수치는 공시된 분기까지의 합이고, 전년 대비는 작년 같은 분기 수와 비교했습니다.")
@@ -320,6 +322,37 @@ if B is not None:
     st.caption("증권가 추정이 손익분기 범위 안이나 위에 있으면, 시장은 이미 '빅테크도 남는 현금이 거의 없어지는 해'를 가정하고 있다는 뜻입니다. "
                "가이던스가 이보다 높으면 빅테크도 외부 조달이 늘어 금리에 더 민감해지고, 크게 낮으면 공급망(NVIDIA·메모리·전력) 매출 전망이 내려갑니다. "
                "증권가 추정은 범위와 집계 시점이 서로 달라 참고용입니다.")
+
+st.markdown("**주가에 이미 반영된 것** — AI 수익성 우려를 가격이 얼마나 담았나")
+try:
+    from src.ai import priced
+    _v = load("results/ai_valuation.parquet")
+    _hp2 = load("results/ai_holdings_prices.parquet")
+    grp = []
+    if _v is not None:
+        V = _v.set_index("ticker")
+        grp.append(("돈을 쓰는 쪽(빅테크 4사 평균)", f"{V.loc[['MSFT', 'GOOGL', 'AMZN', 'META'], 'dd52'].mean():+.0%}", "MSFT·GOOGL·AMZN·META"))
+        grp.append(("빚으로 짓는 쪽(Oracle·CoreWeave)", f"{V.loc[['ORCL', 'CRWV'], 'dd52'].mean():+.0%}", f"Oracle {V.loc['ORCL', 'dd52']:+.0%} · CoreWeave {V.loc['CRWV', 'dd52']:+.0%}"))
+    if _hp2 is not None:
+        H2 = _hp2.set_index("ticker")
+        sup = [t for t in ("NVDA", "MU") if t in H2.index]
+        grp.append(("돈을 받는 쪽(NVIDIA·Micron)", f"{H2.loc[sup, 'dd_52w'].mean():+.0%}", " · ".join(f"{t} {H2.loc[t, 'dd_52w']:+.0%}" for t in sup)))
+    if grp:
+        st.dataframe(pd.DataFrame(grp, columns=["구분", "52주 고점 대비(평균)", "종목"]), hide_index=True, width="stretch")
+    nv = priced.trailing("NVDA")
+    if nv:
+        rows_ = [{"비교 기준(과거 저점)": f"{lab} {d}", "그때 후행 PER": pe, "지금 주가가 가정하는 12개월 순이익 변화": f"{priced.implied_change(nv['pe'], pe):+.0%}", "그 뒤 실제": memo}
+                 for lab, d, _, pe, memo in priced.NVDA_TROUGHS]
+        st.markdown(f"NVIDIA 후행 PER **{nv['pe']:.1f}배**({nv['asof']:%Y-%m-%d}, 2012년 이후 하위 {nv['pct'] * 100:.0f}%, 중앙값 {nv['median']:.0f}배). "
+                    "과거 큰 하락기 저점의 PER로 거래된다고 보면 지금 주가가 가정하는 이익 변화:")
+        st.dataframe(pd.DataFrame(rows_), hide_index=True, width="stretch")
+    ds = priced.DRAWDOWN_STUDY["NVDA"]
+    st.caption(f"과거 NVIDIA가 52주 고점 대비 −40%에 처음 닿은 {ds['n']}번: 그 뒤 추가 최대 하락 중앙값 {ds['further_median']}%(범위 {ds['further_range'][0]}~{ds['further_range'][1]}%), "
+               f"12개월 뒤 수익률 중앙값 +{ds['m12_median']}%(범위 {ds['m12_range'][0]}~+{ds['m12_range'][1]}%, 오른 경우 {ds['m12_pos']}번). 이익이 실제로 무너진 2001~02년·2008년은 더 빠졌고, "
+               "이익이 유지·회복된 경우는 1년 뒤 올랐습니다. Micron 같은 메모리는 이익 정점에서 PER이 낮게 나오는 업종이라 이 계산을 쓰지 않습니다(과거 저점 PER 2.5~9.2배, 그 뒤 순이익 −36~−129%). "
+               "후행 PER은 SEC 10-Q 기준이라 Micron의 12월 발표 분기는 아직 빠져 있습니다. 예측이 아닙니다.")
+except Exception as e:
+    st.caption(f"반영 정도를 계산하지 못했습니다: {type(e).__name__}")
 
 st.markdown("**다음 확인 일정**")
 st.dataframe(pd.DataFrame(EVENTS, columns=["시점", "사건", "볼 것", "관련 조건"]), hide_index=True, width="stretch")
