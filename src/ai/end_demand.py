@@ -194,9 +194,11 @@ def anthropic_quarters():
 
 
 # CoreWeave 유통시장 신용 스트레스(언론 보도, 일자별). F10은 신규 발행 쿠폰만 봐서 유통 수익률과 CDS를 반영하지 못한다.
-# CDS는 Deutsche Bank 인용(CNBC). 일자는 보도가 가리키는 거래일이다.
+# 11/5·11/6 CDS는 Deutsche Bank 인용(CNBC), 11/20은 Bloomberg 인용(재인용 기사). 일자는 보도가 가리키는 거래일이다.
+# 거래일이 적히지 않은 수치(예: 11월 말 '1,314bp')는 넣지 않는다. 12월 수치는 확인 가능한 출처를 아직 찾지 못했다(2026-12-15 점검).
 CRWV_STRESS = (
     ("2026-11-05", 1289, "5년 CDS(bp), 10월 고점 상회", "https://www.cnbc.com/2026/11/06/coreweave-bond-yield-tops-16percent-as-ai-credit-stress-rises.html"),
     ("2026-11-06", 1155, "5년 CDS(bp), 전일 대비 -8%", "https://www.cnbc.com/2026/11/06/coreweave-bond-yield-tops-16percent-as-ai-credit-stress-rises.html"),
+    ("2026-11-20", 1233, "5년 CDS(bp), 장중 +76bp(Bloomberg 인용)", "https://aiweekly.co/alerts/coreweave-five-year-cds-blows-out-to-1233bp-as-ai-credit-trade-cracks-oracle"),
     ("2026-11-06", 16, "2032년 만기 9.625% 채권 유통 수익률(%) 초과", "https://www.cnbc.com/2026/11/06/coreweave-bond-yield-tops-16percent-as-ai-credit-stress-rises.html"),
 )

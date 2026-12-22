@@ -9,7 +9,7 @@ import streamlit as st
 import ai_view
 import ui
 from src.ai import demand_quality
-from src.ai import circular, end_demand, holdings
+from src.ai import circular, end_demand, holdings, memory
 from src.ai.end_demand import GEMINI_TOKENS as ED_TOKENS
 from ui import badge, level_kind, load, load_parquet_dir, pct, plot
 
@@ -28,7 +28,7 @@ fl = {f["id"]: f for f in fobj["flags"]}
 B = latest[latest.ticker == "BIG4"].iloc[0]
 LT = latest.set_index("ticker")
 
-st.title("② AI 인프라 펀더멘털")
+st.title("AI 수익성 상세")
 ui.freshness(meta)
 cash_msg = ("투자 후 남은 잉여현금흐름은 전년보다 줄었습니다."
             if B.fcf_chg < 0 else "잉여현금흐름의 전년 대비 변화를 확인합니다.")
@@ -54,6 +54,13 @@ if guide_ and guide_.get("snapshot", {}).get("bubble"):
     st.caption("거품론이 풀리려면 무엇이 확인돼야 하는지(해소 조건)와 거품론이 맞았음을 알리는 신호(악화 신호)를 매주 같은 틀로 점검합니다. "
                "점검 목록이며 합계에 예측력이 있다고 주장하지 않습니다. 정책 불확실성(연준·데이터센터 규제·칩 수출 규제)은 자동 판정하지 않고 주간 브리핑이 뉴스로 답합니다.")
     ui.bubble_tables(bb)
+    with st.expander("AI 지표 구분력 점검 — 이후 6개월 반도체(SOXX) 수익률 (2026-12-17)"):
+        from src.ai import audit_grades
+        st.dataframe(pd.DataFrame([{"신호": a[0], "켜진 분기": a[1], "꺼진 분기": a[2], "SOXX 6개월 켜짐%": a[3], "꺼짐%": a[4], "차이%p": a[5], "90% 구간%p": a[6], "판정": a[7]}
+                                   for a in audit_grades.AI_AUDIT]), hide_index=True, width="stretch")
+        ui.note("빅테크 4사 분기 공시(공시일 다음 거래일부터)에서 신호를 만들고 이후 126거래일 SOXX 수익률을 켜짐/꺼짐으로 비교했습니다(2010년 이후 49개 분기 안팎). "
+                "90% 구간은 분기를 다시 뽑아(부트스트랩) 만든 차이의 구간으로, 0을 포함하면 우연과 구분되지 않습니다. 분기 단위라 독립 표본이 매우 적고 같은 과거로 만든 검정입니다. "
+                "점검 결과 AI 지표가 반도체 하락을 미리 알린다는 근거는 없었습니다. 이 지표들은 번 돈과 쓰는 돈의 상태를 보는 용도입니다.")
     ui.note("기준은 현재 값(대부분 악화 방향)을 이미 안 상태에서 정했습니다. 그래서 지금 대부분 '아니오'인 것은 예정된 결과입니다. "
             "판정 불가는 자료가 오래돼서 판단을 미룬 항목입니다.")
 
@@ -146,6 +153,24 @@ if hf is not None and hp is not None:
                 "실적은 좋아지는데 주가가 크게 내려 있다는 것은, 시장이 지금의 실적보다 앞으로의 투자 지속성이나 조달 위험을 보고 있을 가능성을 뜻합니다. "
                 "이유를 이 표만으로 단정할 수는 없습니다.")
 
+    dr = memory.history()
+    if len(dr):
+        st.markdown("**메모리 현물가** (DRAMeXchange, USD)")
+        ms = memory.summary(dr)
+        m1, m2 = st.columns([1.35, 1], gap="large")
+        with m1:
+            st.dataframe(ms.assign(기준일=ms.기준일.dt.strftime("%Y-%m-%d"), 고점일=ms.고점일.dt.strftime("%Y-%m-%d")).round(2),
+                         hide_index=True, width="stretch")
+        with m2:
+            dd = memory.daily(dr[dr.kind == "chip"])
+            fig = go.Figure()
+            for item, g in dd.groupby("item"):
+                fig.add_scatter(x=g.day, y=g.price, name=item.replace(" (2Gx8)", ""), mode="lines")
+            plot(fig, 260, key="ai_dram_spot")
+        ui.note(f"현물가는 유통시장 호가라 제조사 계약가(분기 협상, 유료 자료)와 다르고 먼저·크게 움직입니다. 칩은 하루 여러 번, 모듈은 대개 주 1회 갱신되며 "
+                f"표는 하루 마지막 값을 씁니다. 관측 고점은 수집 시작({memory.daily(dr).day.min():%Y-%m-%d}) 이후 값입니다. HBM 가격은 공개 자료가 없습니다. "
+                "표시만 하며 판정은 하지 않습니다(현물가가 계약가·실적을 앞선다는 가설은 아직 검증하지 않았습니다).")
+
     with st.expander("Fermi — 확인된 사실 (10-Q 2026-09-30)"):
         fm = pd.DataFrame(holdings.FERMI_FACTS, columns=["기준", "항목", "내용"])
         st.dataframe(fm, hide_index=True, width="stretch")
@@ -162,42 +187,6 @@ with st.expander("순환 구조 — 공시로 확인한 돈의 연결고리"):
             "OpenAI, 소프트뱅크, CoreWeave 대출자의 약정은 아직 추적하지 않습니다. Amazon의 평가이익은 실제 현금이 아니라 Anthropic 신규 투자 가격에 맞춘 장부상 이익이며, "
             "Anthropic이 상장한 뒤 주가에 따라 달라집니다.")
 
-
-ew_ = load("results/ai_early_warning.json")
-if ew_:
-    dot = {"green": "🟢", "yellow": "🟡", "red": "🔴", "na": "⚪"}
-    st.markdown(f"#### 조기경보 패널 — 빨강 {ew_['red']} · 노랑 {ew_['yellow']} · 초록 {ew_['green']}")
-    sg = ew_.get("stage")
-    if sg:
-        st.markdown(f"**시장 단계: {sg['name']}** — {sg['why']}")
-    st.caption("Threads 게시물(@_dplabs_)의 체크리스트 중 우리 데이터로 계산되는 지표입니다. 임계값은 게시물의 값이고 검증되지 않았습니다(표시 전용, 합계에 예측력 주장 없음). "
-               "규칙은 docs/AI_PROFITABILITY.md(2026-11-24 사전 등록).")
-    e1, e2 = st.columns([1.6, 1], gap="large")
-    with e1:
-        et = pd.DataFrame([{"": dot[i["level"]], "지표": i["name"], "상태": i["detail"], "과거 −10% 비율": "미검증" if i.get("hist_hit") is None else f"{i['hist_hit']:.0%}" + (f" ({i['hist_note']})" if i.get("hist_note") else ""),
-                           "기준일": i.get("asof") or ""} for i in ew_["indicators"]])
-        st.dataframe(et, hide_index=True, width="stretch", height=410)
-    with e2:
-        a = ew_.get("aux", {})
-        st.markdown("**보조 지표**")
-        if "vix" in a:
-            st.write(f"VIX {a['vix']['value']:.1f} · 25 이상 연속 {a['vix']['run_ge25']}일 · 30 이상 연속 {a['vix']['run_ge30']}일")
-        if "spx" in a:
-            x = a["spx"]
-            st.write(f"S&P 500: 50일선 대비 {x['pct_vs_50d']:+.1%} · 200일선 대비 {x['pct_vs_200d']:+.1%} · "
-                     f"{'50일선이 200일선 아래(데스크로스)' if x['death_cross'] else '50일선이 200일선 위'}")
-        if "nfci" in a:
-            st.write(f"시카고 연준 금융여건지수 {a['nfci']['value']:+.2f} (0보다 크면 평균보다 긴축)")
-        ui.note(f"'과거 −10% 비율'은 2000년 이후 이 신호가 켜진 날 뒤 63거래일 안에 QQQ가 10% 이상 빠진 비율입니다(아무 날이나 고르면 {ew_.get('base_rate', 0.238):.0%}). "
-                "사후 분석이고 독립 사건이 적어 참고용입니다. 빨강이 많다고 하락이 온다는 뜻은 아닙니다. ")
-        ui.note("지표별 기준일이 다릅니다. 코스피와 외국인 수급은 한국 장 마감 후 갱신돼 하루 늦을 수 있습니다. 미입력 항목(빅테크 CAPEX 가이던스)은 수기 입력이 필요합니다.")
-    st.markdown("**추세 상태판** — 200일선 아래 3거래일 연속 마감하면 '이탈', 위로 3거래일 연속이면 '복귀'")
-    tt = pd.DataFrame([{"보유": "★" if t["owned"] else "", "대상": t["name"], "상태": t["state"], "전환일": t.get("since") or "",
-                        "200일선 대비": None if t.get("pct_vs_200d") is None else round(t["pct_vs_200d"] * 100, 1),
-                        "아래 연속": t.get("run_below"), "위 연속": t.get("run_above")} for t in ew_["trend"]])
-    st.dataframe(tt, hide_index=True, width="stretch")
-    ui.note("규칙은 데이터 시작 시점에 '보유'로 시작해 전환일이 실제 거래 신호가 아닐 수 있습니다. 과거 백테스트에서 이런 규칙은 낙폭은 줄였지만 수익률을 높인다는 보장은 없습니다. "
-            "상장 200거래일 미만 종목은 '자료 부족'입니다.")
 
 st.divider()
 FULL = st.toggle("더 보기 — 수요의 질 · 최종 수요 · 신용 · 12개월 전망 · 검증", value=False, key="ai_full")

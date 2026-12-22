@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.data import DATA_DIR, cboe, cftc, cloud, debt, fred, french, gpurent, sec, ssga, tokenprice, twse, yahoo  # noqa: E402
+from src.data import DATA_DIR, cboe, cftc, cloud, debt, dram, fred, french, gpurent, sec, ssga, tokenprice, twse, yahoo  # noqa: E402
 from src.data.universe import CFTC, EW_PX, FRED_CREDIT, FRED_DAILY, FRED_VINTAGE, HOLDINGS_PX, KR_SECTOR_STOCKS, YAHOO  # noqa: E402
 
 only = sys.argv[1:]
@@ -67,6 +67,11 @@ if not only or "gpurent" in only:
         cov["gpurent"] = {"updated": now, "series": {"daily": gpurent.collect()}}
     except Exception as e:
         cov["gpurent"] = {"updated": now, "series": {}, "error": str(e)[:200]}
+if not only or "dram" in only:
+    try:
+        cov["dram"] = {"updated": now, "series": {"spot": dram.collect()}}
+    except Exception as e:
+        cov["dram"] = {"updated": now, "series": {}, "error": str(e)[:200]}
 if not only or "tokenprice" in only:
     try:
         cov["tokenprice"] = {"updated": now, "series": {"daily": tokenprice.collect()}}

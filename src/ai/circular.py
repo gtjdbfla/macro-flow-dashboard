@@ -7,6 +7,10 @@ AMZN_10Q = "https://www.sec.gov/Archives/edgar/data/1018724/000101872426000040/a
 GOOG_10Q = "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000084/goog-20260930.htm"
 ORCL_10Q = "https://www.sec.gov/Archives/edgar/data/1341439/000119312526389274/orcl-20260831.htm"
 ORCL_NEWS = "https://siliconangle.com/2026/06/10/oracles-ai-investments-spook-investors-despite-another-impressive-earnings-revenue-beat/"
+ORCL_Q2 = "https://investor.oracle.com/investor-news/news-details/2026/Oracle-announces-Strong-Q2-Results-beating-revenue-guidance-by-nearly-1-billion/default.aspx"
+ORCL_10Q2 = "https://www.sec.gov/Archives/edgar/data/1341439/000119312526497485/orcl-20261130.htm"
+ORCL_Q2_NEWS = "https://www.stocktitan.net/articles/oracle-q2-fiscal-2027-earnings-cloud-growth-capex-cash-flow"
+NVDA_10Q = "https://www.sec.gov/Archives/edgar/data/0001045810/000104581026000101/nvda-20261025.htm"
 
 # (회사, 기준, 항목, 값 설명, 출처). 값은 원문 숫자를 옮긴 것이다.
 FACTS = (
@@ -25,6 +29,15 @@ FACTS = (
     ("Alphabet", "2026-09-30", "데이터센터 보증", "제3자 데이터센터 임차료·전력비 지급 보증과 조건부 추가 출자 약정을 파생상품(3단계)으로 기록", GOOG_10Q),
     ("Oracle", "2026-08-31", "남은 이행 의무(RPO)", "6,640억(1년 전 4,550억). 10-Q는 고객 이름을 밝히지 않음", ORCL_10Q),
     ("Oracle", "2026-05-31", "OpenAI 비중(보도)", "BofA 분석가: RPO의 50% 넘게 OpenAI Group(2차 출처, 공시 아님·미확인)", ORCL_NEWS),
+    ("Oracle", "2026-11-30", "남은 이행 의무(RPO)", "6,380억(8월 말 6,640억에서 감소, 1년 전보다 +1,150억). 보도자료는 감소 이유를 밝히지 않음", ORCL_Q2),
+    ("Oracle", "2026-11-30", "RPO 감소 사유(10-Q)", "RPO 6,380억(1년 전 5,230억). 2026-11 미국 정부가 지정 지역 본사 고객에 대한 첨단 컴퓨팅 서비스 제공을 제한하는 규칙을 내 해당 계약의 RPO를 줄임. 90일 유예기간 중 나머지 계약을 계속 검토. 10-Q는 고객 이름을 밝히지 않음", ORCL_10Q2),
+    ("Oracle", "2026-11-30", "선지출 이연", "약 1,100억: 고객 선결제 400억 + 고객 제공 장비 450억 + 공급사 금융 250억(계약 완료)", ORCL_Q2),
+    ("Oracle", "2026-09~11", "잉여현금흐름·조달", "분기 FCF −244억. 주식 100억(주당 116달러) + 회사채 100억 조달. 차입금 약 1,349억(대차대조표 합산)", ORCL_Q2),
+    ("Oracle", "2026-08-31", "미개시 리스 약정(보도)", "약 2,880억(2차 출처 인용, 10-Q 원문 미확인)", ORCL_Q2_NEWS),
+    ("NVIDIA → 네오클라우드", "2026-10-25", "클라우드 용량 구매 약정", "320억(FY28 60억 … FY32 이후 80억). 네오클라우드가 장비 구매 자금을 확보해야 효력이 생기며 '대부분 아직 효력 없음'", NVDA_10Q),
+    ("NVIDIA → 데이터센터", "2026-10-25", "보증 최대 노출", "1,180억: SB Energy(OpenAI 계열 임차, 약 4.25GW) 1,050억 + 전력·시스템 95억 + 네오클라우드 토지·전력·건물 35억. 에스크로 7.1억, 지급 실적 없음", NVDA_10Q),
+    ("NVIDIA → AI 기업", "2026-10-25", "투자·약정", "비시장성 지분 약 617억, 전환사채 약 35억, 확정 투자 약정 200억(분기 뒤 12/7까지 110억 신규)", NVDA_10Q),
+    ("NVIDIA", "2026-10-25", "공급 약정", "3,900억(선급 80억). 총 약정 5,180억", NVDA_10Q),
 )
 
 
