@@ -147,7 +147,7 @@ if _pc:
                   f"폭 {_pc['past_bp'][0]}~{_pc['past_bp'][2]}bp(중앙 {_pc['past_bp'][1]}). 이번은 {_pc['months_in_cycle']:.0f}개월, {_pc['n']}회, {abs(_pc['bp'])}bp.")
     if "real" in _pc:
         ends = _pc.get("real_at_end", [])
-        _lines.append(f"**실질 정책금리**(상단 − 근원 PCE 전년비): {_pc['real']:+.2f}%p({_pc['real_asof']:%Y-%m}, 1990년 이후 {_pc['real_pct'] * 100:.0f}백분위)"
+        _lines.append(f"**실질 정책금리**(현재 상단 − 근원 PCE 전년비 {_pc['real_asof']:%Y-%m}분): {_pc['real']:+.2f}%p(1990년 이후 {_pc['real_pct'] * 100:.0f}백분위)"
                       + (f". 과거 {_word} 사이클이 끝날 때 {min(ends):+.1f}~{max(ends):+.1f}%p, 최근 두 번은 {ends[-2]:+.1f}·{ends[-1]:+.1f}%p." if len(ends) >= 2 else "."))
     if "if_last" in _pc and _pc["dir"] > 0:
         h, d_ = _pc["hold"], _pc["if_last"]

@@ -21,8 +21,13 @@ QUARTERLY_V = {"GDPC1", "CP", "B935RC1Q027SBEA"}
 NOT_COLLECTED = {"px__KS200": "과거 수집 잔재(이력이 없는 티커라 KODEX200으로 대체). 사용하지 않음"}
 
 
+HISTORICAL_ONLY = {"fred_DFEDTAR"}  # 2008-12-15에 끝난 시리즈(과거 정책금리 사이클 계산용). 더 갱신되지 않는 것이 정상
+
+
 def max_age(name):
     """파일 이름으로 발표 주기에 맞는 허용 일수. 점검하지 않는 자료는 None."""
+    if name in HISTORICAL_ONLY:
+        return None
     if name.startswith("fredv_"):
         return 190 if name[6:] in QUARTERLY_V else 80
     if name.startswith("fred_"):

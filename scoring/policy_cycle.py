@@ -104,9 +104,11 @@ def summary(today=None) -> dict:
         out["if_last"] = tuple((c["last"] + pd.DateOffset(days=int(m * 30.44))) for m in q)
     rr = real_rate()
     if len(rr):
-        out["real"] = float(rr.real.iloc[-1])
+        # 최신 정책금리(월 중간에 올렸다면 그 값)에서 최신 근원 PCE 전년비를 뺀다. 월별 표의 마지막 행은 그 달 말 금리라 인상 직후에는 한 달 늦다.
+        now_real = float(c["rate"] - rr.core_pce.iloc[-1])
+        out["real"] = now_real
         out["real_asof"] = rr.index[-1]
-        out["real_pct"] = float((rr.real.loc["1990":] <= rr.real.iloc[-1]).mean())
+        out["real_pct"] = float((rr.real.loc["1990":] <= now_real).mean())
         # 과거 같은 방향 사이클이 끝난 달의 실질 정책금리
         out["real_at_end"] = [float(rr.real.loc[:r["last"]].iloc[-1]) for _, r in past_same.iterrows() if len(rr.real.loc[:r["last"]])]
     w = _fred("WALCL")
