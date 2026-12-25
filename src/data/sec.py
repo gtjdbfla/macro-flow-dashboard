@@ -24,7 +24,9 @@ OPTICAL = {"LITE": "0001633978", "COHR": "0000820318", "CIEN": "0000936395", "GL
 POWER = {"VRT": "0001674101", "GEV": "0001996810", "ETN": "0001551182", "PWR": "0001050915", "HUBB": "0000048898"}
 # 사용자 보유 개별 종목(2026-11-19). 업종 바스켓과 별도로 표시만 한다.
 OWNED = {"BE": "0001664703", "FRMI": "0002071778"}
-CIKS = {**CIKS, **SOFTWARE, **MEMORY, **OPTICAL, **POWER, **OWNED}
+# 빚으로 짓는 쪽 확대(2026-12-25 사전 등록, docs/AI_PROFITABILITY.md): 기존 ORCL·CRWV 외에 12개월 CAPEX 20억 달러 이상인 상장 AI 데이터센터 건설사.
+BORROWER_EXTRA = {"IREN": "0001878848", "APLD": "0001144879", "WULF": "0001083301", "CIFR": "0001819989"}
+CIKS = {**CIKS, **SOFTWARE, **MEMORY, **OPTICAL, **POWER, **OWNED, **BORROWER_EXTRA}
 FLOW_TAGS = {
     "capex": ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets",
               "PaymentsForCapitalImprovements"],

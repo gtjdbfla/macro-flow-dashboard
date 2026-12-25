@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import ui
-from src.ai import audit_grades, capex_guide, memory, portfolio
+from src.ai import audit_grades, borrowers, breakeven, capex_guide, memory, portfolio
 from src.ai.scenario import SCENARIOS, counts
 from ui import badge, level_kind, load, load_parquet_dir, plot
 
@@ -156,6 +156,17 @@ if _pc:
     elif "if_last" in _pc:
         h, d_ = _pc["hold"], _pc["if_last"]
         _lines.append(f"**다음 인상까지(참고)**: 과거 마지막 인하 뒤 첫 인상까지 {h[0]:.0f}~{h[2]:.0f}개월(중앙 {h[1]:.0f}) → {d_[0]:%Y-%m}~{d_[2]:%Y-%m}.")
+    from scoring import fed_dots as _fdots
+    _fs = _fdots.summary()
+    if _fs:
+        _pk = f"{_fs['peak_year']}년 말 {_fs['peak']:.2f}%"
+        _lines.append(f"**연준 점도표**({_fs['meeting']:%Y-%m-%d}, 상단 기준): {_pk}에서 정점 → " + " → ".join(f"{y} {_fs['upper'][y]:.2f}%" for y in _fs['years'] if y > _fs['peak_year'])
+                      + (f". **첫 인하는 {_fs['cut_year']}년**" if _fs["cut_year"] else "") + f". 장기 중립 {_fs['lr_prev']:.1f}→{_fs['last']['장기']:.1f}%(중간값)로 상향."
+                      + (f" 시장 2년물 {_fs['market_2y']:.2f}%는 점도표 평균 {_fs['dots_avg_2y']:.2f}%보다 {_fs['market_2y'] - _fs['dots_avg_2y']:+.2f}%p 높음." if "market_2y" in _fs else ""))
+        _dcm = _fdots.decompose_10y()
+        if len(_dcm):
+            _b, _n = _dcm.loc["2025-06-01":"2025-06-30"].mean(), _dcm.iloc[-1]
+            _lines.append(f"**10년물 {_n.y10:.2f}%**: 기대 경로 {_n.expected_path:.2f} + 기간프리미엄 {_n.tp:.2f}. 2025-06 이후 {_n.y10 - _b.y10:+.2f}%p 중 기간프리미엄 {_n.tp - _b.tp:+.2f}, 실질금리 {_n.real - _b.real:+.2f}, 기대인플레 {_n.be - _b.be:+.2f}.")
     if "bs_13w" in _pc:
         _lines.append(f"**연준 자산**: 13주 {_pc['bs_13w']:+.1%} " + ("(축소 중)" if _pc["bs_13w"] < -0.005 else ("(확대 중)" if _pc["bs_13w"] > 0.005 else "(거의 그대로)")) + ".")
     st.markdown(f"**연준 사이클** {badge(_pc['phase'], _kind)}<br>" + "<br>".join("· " + x for x in _lines), unsafe_allow_html=True)
@@ -183,7 +194,9 @@ for i, (name, s, fmt, dfmt, rule, crossed) in enumerate(ROWS):
         plot(fig, 52, legend=False, key=f"core_spark_{i}")
     c5.markdown((badge("기준 넘음", "bad") + " " if crossed(s) else "") + rule, unsafe_allow_html=True)
     _g = audit_grades.grade(audit_grades.MACRO_ROW_KEY.get(name)) or audit_grades.UNTESTED
-    c6.markdown(badge(_g, {"검증됨": "good", "단서": "warn"}.get(_g, "mid")), unsafe_allow_html=True)
+    if name == "하이일드 스프레드":
+        _g = f"{_g}(Baa 대용)"   # 하이일드 지수는 3년치뿐이라 Baa−10년 스프레드로 대신 점검
+    c6.markdown(badge(_g, {"검증됨": "good", "단서": "warn"}.get(_g.split("(")[0], "mid")), unsafe_allow_html=True)
 _spx = next((t for t in ew.get("trend", []) if t["ticker"] == "^GSPC"), None)
 _br = next((i for i in ew.get("indicators", []) if i["id"] == "EW7"), None)
 if _spx and _br:
@@ -218,11 +231,38 @@ try:
     _tw = ai_numbers.taiwan_monthly(3)
     st.markdown("**연간 CAPEX**(억 달러, 달력 연도) — 빅테크 4사(MSFT·GOOGL·AMZN·META)와 빚으로 짓는 쪽(Oracle·CoreWeave)")
     st.dataframe(_an.round(0), hide_index=True, width="stretch")
+    _bk = breakeven.cumulative_capex()
+    _dr = breakeven.disclosed_ai_revenue()
+    _K = _bk["total"] * 0.6
+    _need = breakeven.required_revenue(_K, 6, 0.10, 0.50)
+    _have = sum(x["연환산 매출"] for x in _dr)
+    st.markdown(f"**본전 계산(가정 기본값)**: 2023년~{_bk['last']} 6사 누적 CAPEX {_bk['total']:,.0f}억 달러 중 60%가 AI라면 {_K:,.0f}억. 수명 6년·자본비용 10%·현금마진 50%를 가정하면 "
+                f"이를 소유하는 데 연 **{_need:,.0f}억 달러** 매출이 필요합니다. 회사가 직접 공개한 AI 연환산 매출 합은 **{_have:,.0f}억**(" + " · ".join(f"{x['회사']} {x['연환산 매출']:,.0f}" for x in _dr)
+                + f")으로 그 {_have / _need:.0%}입니다. OpenAI·Google·Meta 등은 공개치가 없어 빠져 있어 이 비율은 하한입니다. 가정을 바꿔 보려면 'AI 수익성' 페이지의 '본전 계산'을 보세요.")
     st.markdown("**분기별 숫자**(억 달러, %는 전년 대비)")
     _fmt = _qt.copy().astype(object)
     for i in _qt.index:
         _fmt.loc[i] = [("" if pd.isna(v) else (f"{v:+.0f}%" if "%" in i else f"{v:,.0f}")) for v in _qt.loc[i]]
     st.dataframe(_fmt, width="stretch")
+    st.markdown("**빚으로 짓는 쪽 6사**(억 달러) — Oracle·CoreWeave와 12개월 CAPEX 20억 달러 이상인 AI 데이터센터 건설사")
+    _bpx = {}
+    for _t in borrowers.NAMES:
+        _d = load_parquet_dir(f"px_{_t}.parquet")
+        if _d is not None:
+            _bpx[_t] = (_d["adjclose"] if "adjclose" in _d else _d["close"])
+    _bt = borrowers.table(prices=_bpx)
+    _bfmt = _bt.copy()
+    for c_ in ("12개월 매출", "12개월 CAPEX", "12개월 영업현금흐름", "차입금", "현금", "부족액(CAPEX−영업현금흐름)"):
+        _bfmt[c_] = _bt[c_].map(lambda v: "-" if pd.isna(v) else f"{v:,.0f}")
+    _bfmt["CAPEX ÷ 영업현금흐름"] = _bt["CAPEX ÷ 영업현금흐름"].map(lambda v: "영업적자" if pd.isna(v) else f"{v:.1f}배")
+    _bfmt["차입금 1년 전 대비 %"] = _bt["차입금 1년 전 대비 %"].map(lambda v: "-" if pd.isna(v) else f"{v:+.0f}%")
+    _bfmt["현금으로 버티는 기간(년)"] = _bt["현금으로 버티는 기간(년)"].map(lambda v: "여유" if np.isinf(v) else f"{v:.1f}년")
+    _bfmt["52주 고점 대비 %"] = _bt["52주 고점 대비 %"].map(lambda v: "-" if pd.isna(v) else f"{v:+.0f}%")
+    st.dataframe(_bfmt, hide_index=True, width="stretch")
+    ui.note("'현금으로 버티는 기간'은 현금 ÷ (12개월 CAPEX − 영업현금흐름)로, 신규 조달 없이 지금 속도의 부족액을 메울 수 있는 기간입니다(리스 부채·미사용 한도·계약 자금·12개월 내 만기는 반영하지 않아 단순합니다). "
+            "IREN·Applied Digital·TeraWulf·Cipher는 암호화폐 채굴·호스팅에서 AI 임대로 전환한 회사로 Oracle·CoreWeave와 규모·사업이 다릅니다. "
+            "선정 기준(2026-12-25 사전 등록)과 제외한 회사(Nebius는 10-Q가 없어 자동 수집 불가, Core Scientific은 CAPEX 기준 미달 등)는 docs/AI_PROFITABILITY.md에 있습니다. "
+            "회계 분기가 달라 기준 분기를 함께 적었습니다(Applied Digital은 8월 결산).")
     if len(_tw):
         st.markdown("대만 AI 서버·부품 공급망 " + str(int(_tw.n.iloc[-1])) + "사 월매출 전년 대비: " + " · ".join(f"{i:%Y-%m} {r['전년 대비 %']:+.0f}%" for i, r in _tw.iterrows()))
     with st.expander("최근 실적 발표(10-Q 공시 전 회사 발표치)", expanded=True):
@@ -332,7 +372,14 @@ try:
     if _v is not None:
         V = _v.set_index("ticker")
         grp.append(("돈을 쓰는 쪽(빅테크 4사 평균)", f"{V.loc[['MSFT', 'GOOGL', 'AMZN', 'META'], 'dd52'].mean():+.0%}", "MSFT·GOOGL·AMZN·META"))
-        grp.append(("빚으로 짓는 쪽(Oracle·CoreWeave)", f"{V.loc[['ORCL', 'CRWV'], 'dd52'].mean():+.0%}", f"Oracle {V.loc['ORCL', 'dd52']:+.0%} · CoreWeave {V.loc['CRWV', 'dd52']:+.0%}"))
+        _bdd = {}
+        for _t in borrowers.NAMES:
+            _d = load_parquet_dir(f"px_{_t}.parquet")
+            if _d is not None:
+                _s = (_d["adjclose"] if "adjclose" in _d else _d["close"]).dropna()
+                _bdd[borrowers.NAMES[_t]] = float(_s.iloc[-1] / _s.tail(252).max() - 1)
+        if _bdd:
+            grp.append(("빚으로 짓는 쪽(6사 평균)", f"{np.mean(list(_bdd.values())):+.0%}", " · ".join(f"{k} {v:+.0%}" for k, v in _bdd.items())))
     if _hp2 is not None:
         H2 = _hp2.set_index("ticker")
         sup = [t for t in ("NVDA", "MU") if t in H2.index]

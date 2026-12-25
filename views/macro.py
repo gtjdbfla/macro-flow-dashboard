@@ -86,6 +86,62 @@ if len(_cy):
     ui.note("빨간 띠는 인상 기간, 초록 띠는 인하 기간입니다. 같은 방향의 연속된 변경을 한 사이클로 묶었습니다(2008년까지 목표금리, 이후 목표 범위 상단). "
             "'끝→반대 방향'은 사이클의 마지막 변경 뒤 반대 방향 첫 변경까지 걸린 기간으로, 핵심 현황의 '언제 풀리나' 참고 범위가 여기서 나옵니다. 1997년 인상은 1회뿐인 짧은 사이클입니다.")
 
+from scoring import fed_dots
+_fd = fed_dots.summary()
+if _fd:
+    st.markdown("#### 연준이 직접 말하는 경로 — FOMC 점도표(연말 정책금리 중앙값)")
+    up_, yrs_ = _fd["upper"], _fd["years"]
+    fig = go.Figure()
+    r_ = _rate.loc["2023-06":]
+    fig.add_scatter(x=r_.index, y=r_.values, name="정책금리(상단)", mode="lines", line=dict(shape="hv", width=2.6, color="#334155"))
+    t2_ = _fred("DGS2").loc["2023-06":]
+    fig.add_scatter(x=t2_.index, y=t2_.values, name="2년물(시장)", mode="lines", line=dict(width=1.3, color="#5b8def"))
+    fig.add_scatter(x=[pd.Timestamp(f"{y}-12-31") for y in yrs_], y=[up_[y] for y in yrs_], name="점도표(상단 기준)", mode="lines+markers", line=dict(dash="dot", color="#e5484d"), marker=dict(size=8))
+    if not pd.isna(_fd["lr_upper"]):
+        fig.add_hline(y=_fd["lr_upper"], line_dash="dash", line_color="#8a99a3", annotation_text=f"장기 중립 {_fd['lr_upper']:.2f}%", annotation_position="bottom right")
+    plot(fig, 300, key="macro_dots")
+    tb_ = _fd["table"].copy()
+    tb_.index = [f"{d:%Y-%m-%d}" for d in tb_.index]
+    keep = [c for c in tb_.columns if c == "장기" or (isinstance(c, int) and c >= 2026)]
+    tb_ = tb_[keep].loc[[i for i in tb_.index if i >= "2026-01-01"]].rename(columns=lambda c: f"{c} 말" if isinstance(c, int) else "장기 중립")
+    st.dataframe(tb_.round(2).reset_index().rename(columns={"index": "FOMC 회의"}), hide_index=True, width="stretch")
+    msg = (f"점도표(상단 기준 +0.125%p 보정)는 **{_fd['peak_year']}년 말 {_fd['peak']:.2f}%에서 정점**, "
+           + (f"**{_fd['cut_year']}년부터 인하**" if _fd["cut_year"] else "인하 시점은 아직 점도표에 없음") + f"입니다. 장기 중립금리는 {_fd['lr_prev']:.1f}% → {_fd['last']['장기']:.1f}%로 올랐습니다(중간값). ")
+    if "market_2y" in _fd:
+        msg += f"시장 2년물은 {_fd['market_2y']:.2f}%로 점도표 {_fd['avg_years'][0]}·{_fd['avg_years'][1]}년 말 평균 {_fd['dots_avg_2y']:.2f}%보다 {_fd['market_2y'] - _fd['dots_avg_2y']:+.2f}%p 높습니다."
+    st.markdown(msg)
+    ui.note("점도표는 위원 19명이 각자 예상하는 연말 정책금리의 중앙값(목표 범위의 중간값)이고 회의마다 크게 바뀌어 왔습니다(2027년 말 값이 3월 3.1% → 6월 3.6% → 9월 4.1% → 12월 4.6%로 매번 올랐습니다). "
+            "연준 스스로의 예상일 뿐 약속이 아니며, 과거에도 점도표는 경제 흐름에 따라 자주 틀렸습니다. 2년물은 기간프리미엄이 섞여 있어 점도표 평균과 정확히 같을 필요는 없습니다. 표는 발표된 중간값 그대로입니다.")
+
+st.markdown("#### 10년물 5%는 무엇 때문인가 — 기대 금리 경로 vs 기간프리미엄, 실질금리 vs 기대인플레")
+_dc = fed_dots.decompose_10y()
+if len(_dc):
+    d3 = _dc.loc["2024-01":]
+    c1_, c2_ = st.columns(2, gap="large")
+    with c1_:
+        st.markdown("**10년물 = 기대 단기금리 경로 + 기간프리미엄(ACM)**")
+        fig = go.Figure()
+        fig.add_scatter(x=d3.index, y=d3.expected_path, name="기대 경로", stackgroup="a", line=dict(width=0.5, color="#5b8def"))
+        fig.add_scatter(x=d3.index, y=d3.tp, name="기간프리미엄", stackgroup="a", line=dict(width=0.5, color="#e08a1e"))
+        plot(fig, 270, key="macro_y10_a")
+    with c2_:
+        st.markdown("**10년물 ≈ 실질금리 + 기대인플레(손익분기)**")
+        fig = go.Figure()
+        d4 = d3.dropna(subset=["real", "be"])
+        fig.add_scatter(x=d4.index, y=d4.real, name="실질금리", stackgroup="b", line=dict(width=0.5, color="#22a55a"))
+        fig.add_scatter(x=d4.index, y=d4.be, name="기대인플레(10년)", stackgroup="b", line=dict(width=0.5, color="#e5484d"))
+        plot(fig, 270, key="macro_y10_b")
+    base = _dc.loc["2025-06-01":"2025-06-30"].mean()
+    now = _dc.iloc[-1]
+    chg = pd.DataFrame([{"항목": k, "2025-06 평균": base[c], f"지금({_dc.index[-1]:%m-%d})": now[c], "변화(%p)": now[c] - base[c]} for k, c in
+                        (("10년물", "y10"), ("기대 단기금리 경로", "expected_path"), ("기간프리미엄", "tp"), ("실질금리", "real"), ("기대인플레(10년)", "be"), ("5년 후 5년 기대인플레", "f55")) if c in now and not pd.isna(now[c])]).round(2)
+    st.dataframe(chg, hide_index=True, width="stretch")
+    tp_pct = float((_dc.tp.loc["2023":] <= now.tp).mean() * 100)
+    st.markdown(f"2025년 6월 이후 10년물은 {now.y10 - base.y10:+.2f}%p 올랐고, 그중 **기간프리미엄이 {now.tp - base.tp:+.2f}%p**, 기대 경로가 {now.expected_path - base.expected_path:+.2f}%p입니다. "
+                f"**실질금리가 {now.real - base.real:+.2f}%p 오른 반면 기대인플레는 {now.be - base.be:+.2f}%p**로 거의 변하지 않았습니다. 기간프리미엄 {now.tp:.2f}%는 2023년 이후 {tp_pct:.0f}백분위입니다.")
+    ui.note("기간프리미엄은 뉴욕 연은 ACM 모형 추정이고 모형에 따라 값이 다릅니다. '기대 경로'는 10년물 − 기간프리미엄이라 시장 참여자의 실제 예상이 아니라 모형 값입니다. 국채 수익률은 FRED(하루 이틀 지연, ACM은 약 1주 지연)입니다. "
+            "실질금리와 기대인플레는 TIPS 기준이고 서로 독립적이지 않습니다. 이 분해가 10년물의 방향을 미리 알려 준다는 근거는 없고, 지금 5%의 성격을 보는 용도입니다.")
+
 st.markdown("#### 연준 경로 — 시장이 지금 반영한 것")
 from src.ai import fedpath
 _mg = fedpath.market_gap()

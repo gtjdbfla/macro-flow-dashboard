@@ -9,7 +9,7 @@ import streamlit as st
 import ai_view
 import ui
 from src.ai import demand_quality
-from src.ai import circular, end_demand, holdings, memory
+from src.ai import breakeven, circular, end_demand, holdings, memory
 from src.ai.end_demand import GEMINI_TOKENS as ED_TOKENS
 from ui import badge, level_kind, load, load_parquet_dir, pct, plot
 
@@ -97,6 +97,26 @@ lab = {"good": "양호", "warn": "주의", "bad": "경고", "mid": "중립"}
 html = '<div class="chain">' + "".join(
     f'<div class="step {k}"><div class="n">STEP {n}</div><div class="t">{t} {badge(lab[k], k)}</div><div class="kv">{kv}</div></div>' for n, t, k, kv in steps) + "</div>"
 
+
+with st.expander("본전 계산 — 쌓인 투자를 회수하려면 연 매출이 얼마나 필요한가(가정을 바꿔 보세요)"):
+    bk = breakeven.cumulative_capex()
+    dr = breakeven.disclosed_ai_revenue()
+    g1, g2, g3, g4 = st.columns(4)
+    share = g1.slider("AI 관련 비중(%)", 20, 100, 60, 5, key="be_share") / 100
+    life = g2.slider("수명(년)", 4, 10, 6, 1, key="be_life")
+    coc = g3.slider("자본비용(%)", 6, 14, 10, 1, key="be_coc") / 100
+    mar = g4.slider("현금마진(%)", 30, 70, 50, 5, key="be_mar") / 100
+    K = bk["total"] * share
+    need = breakeven.required_revenue(K, life, coc, mar)
+    have = sum(x["연환산 매출"] for x in dr)
+    st.markdown(f"누적 CAPEX(2023~{bk['last']}, 6사) **{bk['total']:,.0f}억** × AI 비중 {share:.0%} = **{K:,.0f}억 달러** → 필요한 연 매출 **{need:,.0f}억 달러**. "
+                f"회사가 직접 공개한 AI 연환산 매출 합 **{have:,.0f}억**은 필요액의 **{have / need:.0%}**입니다.")
+    st.dataframe(pd.DataFrame(dr)[["회사", "기준", "연환산 매출", "비고"]], hide_index=True, width="stretch")
+    st.markdown("**필요한 연 매출(억 달러)** — 수명과 현금마진을 바꿀 때(AI 비중·자본비용은 위 값)")
+    st.dataframe(breakeven.grid(K, r=coc).round(0), width="stretch")
+    ui.note("식: 필요 연 매출 = 누적 AI CAPEX × (1/수명 + 자본비용) ÷ 현금마진. 앞의 두 항은 이 자산을 소유하는 연간 비용(감가상각 + 투자자가 요구하는 수익)이고, 현금마진은 AI 서비스 매출에서 감가상각·자본비용 이전에 남는 비율입니다. "
+            "비중·수명·자본비용·마진은 **공시 값이 아니라 가정**이고 결과를 크게 좌우합니다. 정상 상태 단순화라 투자와 매출의 시차, 이미 감가된 자산, 빅테크 CAPEX 중 AI가 아닌 부분, 광고·검색 등 AI가 다른 사업을 키운 효과(공개치에 안 잡힘)는 반영하지 않았습니다. "
+            "공개치는 Microsoft(2026-03), Amazon(2026-06)의 AI 연환산 매출과 Anthropic 최근 분기 × 4이고 서로 겹칠 수 있으며 OpenAI·Google·Meta는 빠져 있어 하한입니다. 이 계산은 거품 여부의 판정이 아니라 '필요한 규모'를 숫자로 보는 용도입니다.")
 
 # ── 과거 ────────────────────────────────────────────────────────────────────
 ui.stage("과거", "투자와 수익은 어떻게 변해 왔나", "최근 12개월 기준 전년 대비")

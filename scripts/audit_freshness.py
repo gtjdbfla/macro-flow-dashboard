@@ -17,6 +17,7 @@ TODAY = pd.Timestamp.now().normalize()
 WEEKLY_FRED = {"WALCL", "WTREGEN", "NFCI", "IC4WSA", "DTWEXBGS"}
 MONTHLY_FRED = {"SAHMREALTIME"}
 QUARTERLY_V = {"GDPC1", "CP", "B935RC1Q027SBEA"}
+FOMC_SEP = {"FEDTARMD", "FEDTARMDLR"}  # 점도표는 분기마다(3·6·9·12월 회의), 다음 회의까지 약 100일
 # 수집 목록(src/data/universe.py의 FRED_DAILY·FRED_VINTAGE, scripts/collect.py)에 없는 자료는 한 번 받은 뒤 갱신되지 않는다.
 NOT_COLLECTED = {"px__KS200": "과거 수집 잔재(이력이 없는 티커라 KODEX200으로 대체). 사용하지 않음"}
 
@@ -29,10 +30,10 @@ def max_age(name):
     if name in HISTORICAL_ONLY:
         return None
     if name.startswith("fredv_"):
-        return 190 if name[6:] in QUARTERLY_V else 80
+        return 190 if name[6:] in QUARTERLY_V else 120 if name[6:] in FOMC_SEP else 80
     if name.startswith("fred_"):
         sid = name[5:]
-        return 80 if sid in MONTHLY_FRED else 14 if sid in WEEKLY_FRED else 6
+        return 80 if sid in MONTHLY_FRED else 14 if sid in WEEKLY_FRED or sid == "THREEFYTP10" else 6
     if name.startswith(("px_", "ssga_", "kis_", "cboe_", "token_prices")):
         return 6
     if name.startswith("cftc"):

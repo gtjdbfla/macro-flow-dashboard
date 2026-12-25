@@ -36,6 +36,7 @@ FRED_DAILY = {
     "WALCL": "Fed balance sheet (weekly)", "WTREGEN": "TGA (weekly)", "RRPONTSYD": "ON RRP",
     # 조기경보 패널(2026-11-24): 정책금리 상단, 삼의 법칙(월), 실업수당 4주 평균(주)
     "BAA10Y": "Moody's Baa − 10Y spread",
+    "THREEFYTP10": "10Y term premium (ACM)", "T5YIFR": "5y5y forward inflation", "AAA10Y": "Moody's Aaa - 10Y spread",
     "DFEDTARU": "Fed target upper", "DFEDTAR": "Fed target (single, to 2008-12)", "SAHMREALTIME": "Sahm rule (monthly)", "IC4WSA": "Initial claims 4wk avg (weekly)",
 }
 # 신용등급대별 옵션조정스프레드(ICE BofA). FRED는 최근 3년만 제공. AI 차입자(Oracle=BBB급, CoreWeave=B~BB급)의 시장 금융환경을 본다.
@@ -46,6 +47,7 @@ FRED_VINTAGE = {
     "PPIFIS": "PPI final demand", "PPIFES": "PPI final demand less foods and energy",
     "INDPRO": "Industrial Production", "M2SL": "M2", "ICSA": "Initial Claims",
     "RSAFS": "Retail Sales", "DGORDER": "Durable Goods Orders",
+    "FEDTARMD": "FOMC dot plot median (year-end)", "FEDTARMDLR": "FOMC longer-run dot median",
     # Ramp AI Index(F17): 미국 기업 중 AI에 지출한 비율, 2026-10 FRED 추가
     "CP": "Corporate profits (quarterly)",
     "B935RC1Q027SBEA": "Private fixed investment: computers & peripheral equipment (quarterly, BEA)",
@@ -77,7 +79,8 @@ KR_SECTOR_STOCKS = {
 
 # 보유 업종 점검용 주가(2026-11-19). 한국 전력·광통신 종목은 사용자가 보유 종목을 알려주면 추가한다.
 HOLDINGS_PX = ["NVDA", "000660.KS", "MU", "LITE", "COHR", "CIEN", "GLW", "FN", "CRDO", "ANET", "VRT", "GEV", "ETN", "PWR", "HUBB",
-               "0173Y0.KS", "AIPO", "BE", "FRMI"]
+               "0173Y0.KS", "AIPO", "BE", "FRMI",
+               "IREN", "APLD", "WULF", "CIFR"]   # 빚으로 짓는 쪽 추가 4사(2026-12-25). ORCL·CRWV는 YAHOO 목록에서 이미 수집한다
 
 # 조기경보 패널용 가격(2026-11-24): USD/JPY(엔 캐리 청산), USD/KRW
 EW_PX = ["JPY=X", "KRW=X"]
