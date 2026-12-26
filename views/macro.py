@@ -6,6 +6,7 @@ import streamlit as st
 
 import risk_view
 import ui
+from scoring import inflation_detail, taylor
 from src.ai import audit_grades
 from ui import load, load_parquet_dir, plot
 
@@ -61,6 +62,34 @@ if rows:
     ui.note("PPI는 기업이 받는 가격(도매)이라 소비자 물가(CPI·PCE)보다 먼저 움직이는 경향이 있다고 알려져 있지만, 이 대시보드에서 선행성을 검증하지는 않았습니다. "
             "PPI는 발표 당시 값(수정 전)으로 계산했고, 연준이 목표로 보는 물가는 근원 PCE입니다. 개별 월 값은 변동이 커서 3개월 방향과 함께 봐야 합니다.")
 
+st.markdown("#### 물가는 어디서 오르나 — 주거·서비스·상품")
+_idt = inflation_detail.table()
+if len(_idt):
+    st.dataframe(_idt.round(2), hide_index=True, width="stretch")
+    _sh = _idt.set_index("항목")
+    if {"주거(shelter)", "서비스(주거 제외)", "근원 상품"} <= set(_sh.index):
+        st.markdown(f"3개월 연율로 **주거 {_sh.loc['주거(shelter)', '3개월 연율%']:.1f}%, 서비스(주거 제외) {_sh.loc['서비스(주거 제외)', '3개월 연율%']:.1f}%, 근원 상품 {_sh.loc['근원 상품', '3개월 연율%']:.1f}%**입니다. "
+                    f"6개월 연율(주거 {_sh.loc['주거(shelter)', '6개월 연율%']:.1f}%, 서비스 {_sh.loc['서비스(주거 제외)', '6개월 연율%']:.1f}%, 상품 {_sh.loc['근원 상품', '6개월 연율%']:.1f}%)보다 최근 3개월이 높아 **서비스 물가가 다시 빨라졌고 상품은 낮습니다.**")
+    fig = go.Figure()
+    for nm_, sid_ in (("주거", "CUSR0000SAH1"), ("서비스(주거 제외)", "CUSR0000SASL2RS"), ("근원 상품", "CUSR0000SACL1E"), ("근원 CPI", "CPILFESL")):
+        h_ = inflation_detail.ann_history(sid_)
+        fig.add_scatter(x=h_.index, y=h_.values, name=nm_, mode="lines")
+    plot(fig, 280, key="macro_infl_detail")
+    ui.note("구성 지수의 3개월 연율 = (최근 지수 ÷ 3개월 전)^4 − 1. 중앙값·절사평균 CPI는 클리블랜드 연은이 개별 품목의 극단값을 덜어낸 전월비 연율의 3·6·12개월 평균입니다(월별 변동이 큽니다). 절사평균 PCE는 댈러스 연은 12개월 값입니다. "
+            "근원 상품이 낮은데 서비스가 높다는 것은 관세·공급 충격보다 임금·주거 같은 끈적한 부분이 물가를 이끈다는 뜻이지만, 이 표만으로 원인을 확정할 수는 없습니다. 발표 당시 값 기준이 아니라 현재 개정치입니다.")
+
+from scoring import fed_summary
+try:
+    _fr = fed_summary.rows()
+    _cn = fed_summary.counts(_fr)
+    st.markdown("#### 연준 방향 한눈에 — 근거별로 어디를 가리키나")
+    st.markdown(f"인상·동결 쪽 **{_cn[fed_summary.INC] + _cn[fed_summary.HOLD]}개**, 인하 쪽 **{_cn[fed_summary.CUT]}개**, 그 밖(중립·엇갈림·위치) {_cn['그 밖']}개. 합산 점수는 만들지 않았습니다.")
+    st.dataframe(pd.DataFrame(_fr), hide_index=True, width="stretch")
+    ui.note("같은 숫자를 근거별 한 줄로 모았습니다. 방향 판정 규칙은 화면에 올리기 전에 docs/AI_PROFITABILITY.md(2026-12-26)에 정했고, 오른쪽 열에 각 근거가 과거에 얼마나 믿을 만했는지(독립 표본 수, 예측 못한 부분)를 적었습니다. "
+            "세부 내용은 아래 섹션(사이클, 점도표, 테일러 규칙, 물가 세부)에 있습니다. 인상 쪽 근거가 여러 개 모여 있어도 연준이 언제 어떻게 움직일지를 맞히는 것은 아닙니다.")
+except Exception as e:
+    st.caption(f"연준 방향 근거표를 만들지 못했습니다: {type(e).__name__}")
+
 st.markdown("#### 연준 사이클 — 1989년 이후 인상·인하 국면")
 from scoring import policy_cycle
 _rate = policy_cycle.policy_rate()
@@ -112,6 +141,28 @@ if _fd:
     st.markdown(msg)
     ui.note("점도표는 위원 19명이 각자 예상하는 연말 정책금리의 중앙값(목표 범위의 중간값)이고 회의마다 크게 바뀌어 왔습니다(2027년 말 값이 3월 3.1% → 6월 3.6% → 9월 4.1% → 12월 4.6%로 매번 올랐습니다). "
             "연준 스스로의 예상일 뿐 약속이 아니며, 과거에도 점도표는 경제 흐름에 따라 자주 틀렸습니다. 2년물은 기간프리미엄이 섞여 있어 점도표 평균과 정확히 같을 필요는 없습니다. 표는 발표된 중간값 그대로입니다.")
+
+st.markdown("#### 테일러 규칙 — 물가와 고용 기준으로 정책금리는 얼마여야 하나")
+_tt = taylor.table()
+_ti = taylor.inputs()
+if len(_tt):
+    st.dataframe(_tt.round(2), hide_index=True, width="stretch")
+    core_ = _tt[_tt["물가 지표"].str.startswith("근원")]
+    trim_ = _tt[_tt["물가 지표"].str.startswith("절사")]
+    st.markdown(f"근원 PCE({_ti['pi_core']:.2f}%) 기준 규칙 금리는 **{core_['규칙 금리(%)'].min():.1f}~{core_['규칙 금리(%)'].max():.1f}%**로 실제(중간값 {_ti['actual_mid']:.2f}%)보다 **{core_['격차(%p)'].min():+.1f}~{core_['격차(%p)'].max():+.1f}%p** 높습니다"
+                f"(실업률 {_ti['u']:.1f}% < 자연실업률 {_ti['ustar']:.2f}%). 그러나 절사평균 PCE({_ti['pi_trim']:.2f}%)로 바꾸면 {trim_['규칙 금리(%)'].min():.1f}~{trim_['규칙 금리(%)'].max():.1f}%로 격차가 {trim_['격차(%p)'].min():+.1f}~{trim_['격차(%p)'].max():+.1f}%p로 줄어듭니다. "
+                "**규칙이 '더 올려야 한다'고 하는지는 어떤 물가를 쓰느냐에 달려 있습니다.**")
+    bt_ = taylor.BACKTEST["hike_gap1"]
+    st.markdown(f"과거(1999~2026) 규칙(근원 PCE, r*=1.0)이 실제보다 +1%p 이상 높았던 날({bt_['on_pct']}%, 독립 {bt_['blocks']}번) 뒤 6개월 안에 **인상 {bt_['hike_on']}%**(그 외 {bt_['hike_off']}%, 배율 {bt_['lift']:.1f}), +2%p 이상이면 {bt_['hike_on_gap2']}%였습니다. "
+                f"반대로 규칙이 실제보다 1%p 낮았을 때는 인상 {taylor.BACKTEST['easy_gap-1']['hike_on']}%(그 외 {taylor.BACKTEST['easy_gap-1']['hike_off']}%)였지만 인하 확률은 {taylor.BACKTEST['easy_gap-1']['cut_on']}%로 평소(25%)와 비슷해 **인상 쪽 방향만 맞았고 인하는 예측하지 못했습니다.**")
+    th_ = taylor.history()
+    fig = go.Figure()
+    fig.add_scatter(x=th_.index, y=th_.actual, name="실제(중간값)", mode="lines", line=dict(shape="hv", width=2.4, color="#334155"))
+    fig.add_scatter(x=th_.index, y=th_.taylor, name="테일러 규칙(r*=1.0)", mode="lines", line=dict(color="#e5484d"))
+    fig.add_scatter(x=th_.index, y=th_.balanced, name="균형 접근", mode="lines", line=dict(color="#e08a1e", dash="dot"))
+    plot(fig, 290, key="macro_taylor")
+    ui.note("규칙 금리 = r* + π + 0.5(π − 2) − w(실업률 − 자연실업률), w=1(테일러), 2(균형 접근). π는 근원 PCE 전년비 또는 절사평균 PCE, 자연실업률은 CBO. r*는 가정값(1.0%, 장기 점도표 − 2)입니다. 차트는 최신 개정치로 계산해 발표 당시 값과 조금 다릅니다. "
+            "과거 점검의 독립 사건은 5번뿐이고 2010년대 제로금리 시기가 많이 섞여 있어(그때는 규칙이 올리라고 했지만 연준은 몇 년 늦게 올렸습니다) 시점을 맞힌 것은 아닙니다. 1999~2009년에는 켜진 날이 101일뿐이고 인상이 없었습니다. 규칙은 연준이 따르는 공식이 아니라 하나의 기준선입니다.")
 
 st.markdown("#### 10년물 5%는 무엇 때문인가 — 기대 금리 경로 vs 기간프리미엄, 실질금리 vs 기대인플레")
 _dc = fed_dots.decompose_10y()
@@ -169,6 +220,29 @@ if _fed:
                                            for c in _fed if c["side"] == side]), hide_index=True, width="stretch")
         st.caption("인하 신호가 켜졌을 때 6개월 안 인하 비율은 23%로 꺼졌을 때(27%)와 같거나 낮았습니다. 인상 쪽은 켜졌을 때 91%가 인상으로 이어졌지만 새 인상 사이클을 미리 켠 사례는 2022·2026 두 번뿐입니다. "
                    "조건 계산은 매일 장부에 기록해 앞으로의 표본 밖 검증에 씁니다(docs/AI_PROFITABILITY.md 2026-12-16).")
+
+st.markdown("#### 돈줄 — 은행 대출 태도(SLOOS)와 금융 스트레스")
+_sl = {nm_: _fv.sort_values("available_at").drop_duplicates("date", keep="last").set_index("date")["value"].sort_index()
+       for nm_, sid_ in (("대기업 C&I 순긴축%", "DRTSCILM"), ("중소기업 C&I 순긴축%", "DRTSCIS"), ("대기업 C&I 대출 수요%", "DRSDCILM"))
+       if (_fv := load_parquet_dir(f"fredv_{sid_}.parquet")) is not None}
+if _sl:
+    sc1_, sc2_ = st.columns(2, gap="large")
+    with sc1_:
+        st.markdown("**은행 대출 태도·수요**(양수 = 긴축·수요 증가한 은행이 더 많음)")
+        fig = go.Figure()
+        for nm_, s_ in _sl.items():
+            fig.add_scatter(x=s_.loc["2000":].index, y=s_.loc["2000":].values, name=nm_, mode="lines")
+        plot(fig, 270, key="macro_sloos")
+    with sc2_:
+        st.markdown("**세인트루이스 연은 금융스트레스**(0 = 평균)")
+        fs_ = _fred("STLFSI4").loc["2000":]
+        fig = go.Figure(go.Scatter(x=fs_.index, y=fs_.values, mode="lines", line=dict(color="#e5484d")))
+        plot(fig, 270, legend=False, key="macro_fsi")
+    last_ = {k: float(v.iloc[-1]) for k, v in _sl.items()}
+    st.markdown(f"최신(2026-10 조사): 대기업 순긴축 **{last_.get('대기업 C&I 순긴축%', float('nan')):.1f}%**, 중소기업 {last_.get('중소기업 C&I 순긴축%', float('nan')):.1f}%, 대기업 대출 수요 {last_.get('대기업 C&I 대출 수요%', float('nan')):+.1f}%. "
+                f"금융스트레스 {_fred('STLFSI4').iloc[-1]:+.2f}(0보다 낮아 평균보다 편안). 은행이 돈줄을 조이는 신호는 아직 없습니다.")
+    ui.note("SLOOS는 연준이 분기마다 은행 대출 담당자에게 묻는 조사입니다(순긴축 = 조이는 은행 비율 − 푸는 은행 비율). 과거 점검(2026-12-26): 순긴축 20% 이상은 닷컴·금융위기 때(1999~2009) QQQ −10% 하락 확률을 2.3배로 높였지만 2010년 이후에는 켜진 적이 없거나 효과가 없어 **구분력 '없음'**(독립 4번뿐), "
+            "금융스트레스 0 초과도 2.1배였지만 2010년 이후 구간에서는 0.7배라 '없음'입니다. 두 지표 모두 큰 위기 때만 켜지는 지표로 보는 편이 맞습니다.")
 
 with st.expander("지표 구분력 점검표 전체 (2026-12-17)"):
     at = pd.DataFrame([{"등급": a[8], "지표": a[0], "켜진 날%": a[1], "독립 덩어리": a[2], "켜졌을 때 −10%↓ %": a[3], "꺼졌을 때 %": a[4], "배율": a[5],

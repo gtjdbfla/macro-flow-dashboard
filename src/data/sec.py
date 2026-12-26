@@ -55,6 +55,8 @@ INSTANT_TAGS = {
     "op_lease": ["OperatingLeaseLiability"],
     "fin_lease": ["FinanceLeaseLiability"],
     # 수요의 질(F16, 2026-11-18): NVIDIA DSO·재고
+    # 장부 밖 약정(2026-12-26): Meta는 미개시 리스·구매 약정, Oracle은 구매 약정 등 회사가 공시한 '미기록 무조건 구매 의무' 잔액. 태그가 없는 회사가 많다
+    "unrec_oblig": ["UnrecordedUnconditionalPurchaseObligationBalanceSheetAmount"],
     "ar": ["AccountsReceivableNetCurrent"],
     "inventory": ["InventoryNet"],
     "debt_due_12m": ["LongTermDebtMaturitiesRepaymentsOfPrincipalInNextTwelveMonths"],

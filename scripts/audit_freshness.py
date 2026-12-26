@@ -14,9 +14,9 @@ sys.path.insert(0, str(ROOT))
 from src.data import DATA_DIR, PARQUET  # noqa: E402
 
 TODAY = pd.Timestamp.now().normalize()
-WEEKLY_FRED = {"WALCL", "WTREGEN", "NFCI", "IC4WSA", "DTWEXBGS"}
+WEEKLY_FRED = {"WALCL", "WTREGEN", "NFCI", "IC4WSA", "DTWEXBGS", "STLFSI4"}
 MONTHLY_FRED = {"SAHMREALTIME"}
-QUARTERLY_V = {"GDPC1", "CP", "B935RC1Q027SBEA"}
+QUARTERLY_V = {"GDPC1", "CP", "B935RC1Q027SBEA", "DRTSCILM", "DRTSCIS", "DRSDCILM", "NROU"}  # SLOOS는 분기 조사(약 6주 뒤 공표)
 FOMC_SEP = {"FEDTARMD", "FEDTARMDLR"}  # 점도표는 분기마다(3·6·9·12월 회의), 다음 회의까지 약 100일
 # 수집 목록(src/data/universe.py의 FRED_DAILY·FRED_VINTAGE, scripts/collect.py)에 없는 자료는 한 번 받은 뒤 갱신되지 않는다.
 NOT_COLLECTED = {"px__KS200": "과거 수집 잔재(이력이 없는 티커라 KODEX200으로 대체). 사용하지 않음"}

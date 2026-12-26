@@ -16,11 +16,13 @@ def _cal_q(end):
     return pd.Period(mid, freq="Q")
 
 
-def _q(d, ticker, metric):
+def _q(d, ticker, metric, months=None):
     v, _ = M.wide(d, ticker)
     if metric not in v:
         return pd.Series(dtype=float)
     s = v[metric].dropna()
+    if months is not None:  # 결산월이 아닌 이상한 기준일(예: Meta 10-31)을 거른다
+        s = s[s.index.month.isin(months)]
     s.index = [_cal_q(i) for i in s.index]
     return s[~s.index.duplicated(keep="last")]
 
@@ -43,6 +45,10 @@ def quarterly(n=6, d=None) -> pd.DataFrame:
         rows[f"  {nm}"] = cont(capex[t]) / 1e8
     rows["Oracle·CoreWeave CAPEX"] = infra / 1e8
     rows["6사 CAPEX 합계"] = (big4 + infra) / 1e8
+    for t, nm, mo in (("META", "Meta", (3, 6, 9, 12)), ("ORCL", "Oracle", (2, 5, 8, 11))):
+        u = _q(d, t, "unrec_oblig", months=mo)
+        if len(u):
+            rows[f"  {nm} 미기록 약정(공시 태그)"] = cont(u) / 1e8
     rows["빅테크 4사 영업현금흐름"] = ocf / 1e8
     rows["빅테크 4사 잉여현금흐름"] = (ocf - big4) / 1e8
     da = cont(pd.concat([_q(d, t, "da") for t in BIG4], axis=1).dropna().sum(axis=1))
@@ -69,7 +75,7 @@ def quarterly(n=6, d=None) -> pd.DataFrame:
         b.index = [pd.Period(i, freq="Q") for i in b.index]
         rows["미국 컴퓨터·주변기기 투자(BEA, 연율)"] = b * 10   # 10억 달러 → 억 달러
     t = pd.DataFrame(rows).T
-    cols = sorted(c for c in t.columns if t[c].notna().sum() >= 3)[-n:]
+    cols = sorted(c for c in t.columns if t[c].notna().sum() >= 8)[-n:]
     t = t[cols]
     t.columns = [str(c) for c in cols]
     return t

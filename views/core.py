@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import ui
-from src.ai import audit_grades, borrowers, breakeven, capex_guide, memory, portfolio
+from src.ai import audit_grades, borrowers, breakeven, capex_guide, dep_wall, memory, portfolio
 from src.ai.scenario import SCENARIOS, counts
 from ui import badge, level_kind, load, load_parquet_dir, plot
 
@@ -139,9 +139,6 @@ if _pc:
     _kind = {"긴축 진행": "bad", "고점 동결(긴축 유지)": "warn", "완화 진행": "good", "저점 동결(완화 유지)": "mid"}.get(_pc["phase"], "mid")
     _word = "인상" if _pc["dir"] > 0 else "인하"
     _lines = [f"**지금**: 정책금리 상단 {_pc['rate']:.2f}%. {_pc['first']:%Y-%m-%d}부터 {_word} {_pc['n']}회({_pc['bp']:+d}bp), 마지막 {_word} {_pc['last']:%Y-%m-%d}."]
-    if _mg:
-        _r = fedpath.MARKET_TABLE[_mg[1]]
-        _lines.append(f"**시장 반영**: 2년물 − 정책금리 상단 {_mg[0]:+.2f}%p → 과거 이 구간에서 6개월 안에 인상 {_r[7]}% · 동결 {_r[6]}% · 인하 {_r[5]}%.")
     lo, md, hi = _pc["past_months"]
     _lines.append(f"**과거 {_word} 사이클 {_pc['past_n']}번(1989년 이후)**: 기간 {lo:.0f}~{hi:.0f}개월(중앙 {md:.0f}), 횟수 {_pc['past_moves'][0]}~{_pc['past_moves'][2]}회(중앙 {_pc['past_moves'][1]}), "
                   f"폭 {_pc['past_bp'][0]}~{_pc['past_bp'][2]}bp(중앙 {_pc['past_bp'][1]}). 이번은 {_pc['months_in_cycle']:.0f}개월, {_pc['n']}회, {abs(_pc['bp'])}bp.")
@@ -159,10 +156,6 @@ if _pc:
     from scoring import fed_dots as _fdots
     _fs = _fdots.summary()
     if _fs:
-        _pk = f"{_fs['peak_year']}년 말 {_fs['peak']:.2f}%"
-        _lines.append(f"**연준 점도표**({_fs['meeting']:%Y-%m-%d}, 상단 기준): {_pk}에서 정점 → " + " → ".join(f"{y} {_fs['upper'][y]:.2f}%" for y in _fs['years'] if y > _fs['peak_year'])
-                      + (f". **첫 인하는 {_fs['cut_year']}년**" if _fs["cut_year"] else "") + f". 장기 중립 {_fs['lr_prev']:.1f}→{_fs['last']['장기']:.1f}%(중간값)로 상향."
-                      + (f" 시장 2년물 {_fs['market_2y']:.2f}%는 점도표 평균 {_fs['dots_avg_2y']:.2f}%보다 {_fs['market_2y'] - _fs['dots_avg_2y']:+.2f}%p 높음." if "market_2y" in _fs else ""))
         _dcm = _fdots.decompose_10y()
         if len(_dcm):
             _b, _n = _dcm.loc["2025-06-01":"2025-06-30"].mean(), _dcm.iloc[-1]
@@ -170,6 +163,14 @@ if _pc:
     if "bs_13w" in _pc:
         _lines.append(f"**연준 자산**: 13주 {_pc['bs_13w']:+.1%} " + ("(축소 중)" if _pc["bs_13w"] < -0.005 else ("(확대 중)" if _pc["bs_13w"] > 0.005 else "(거의 그대로)")) + ".")
     st.markdown(f"**연준 사이클** {badge(_pc['phase'], _kind)}<br>" + "<br>".join("· " + x for x in _lines), unsafe_allow_html=True)
+    try:
+        from scoring import fed_summary as _fsum
+        _fr = _fsum.rows()
+        _cn = _fsum.counts(_fr)
+        st.markdown(f"**연준 방향 근거표** — 인상·동결 쪽 {_cn[_fsum.INC] + _cn[_fsum.HOLD]}개 · 인하 쪽 {_cn[_fsum.CUT]}개 · 그 밖 {_cn['그 밖']}개 <span class='muted'>(합산 점수 없음)</span>", unsafe_allow_html=True)
+        st.dataframe(pd.DataFrame(_fr), hide_index=True, width="stretch")
+    except Exception as _e:
+        st.caption(f"연준 방향 근거표를 만들지 못했습니다: {type(_e).__name__}")
     ui.note("국면 이름은 마지막 금리 변경의 방향과 그 뒤 지난 기간으로 정합니다(4개월 넘게 움직이지 않으면 '동결'). 정책금리는 2008년까지 목표금리, 이후 목표 범위 상단입니다. "
             "'언제 풀리나'는 과거 사이클 길이를 이번 마지막 변경일에 더한 참고 범위이지 예측이 아닙니다. 과거 인상 사이클은 6번뿐이고 시대마다 중립금리 수준이 달라 실질금리 비교도 대략적입니다. "
             "사이클 전체 표와 차트는 '매크로' 페이지에 있습니다.")
@@ -239,6 +240,16 @@ try:
     st.markdown(f"**본전 계산(가정 기본값)**: 2023년~{_bk['last']} 6사 누적 CAPEX {_bk['total']:,.0f}억 달러 중 60%가 AI라면 {_K:,.0f}억. 수명 6년·자본비용 10%·현금마진 50%를 가정하면 "
                 f"이를 소유하는 데 연 **{_need:,.0f}억 달러** 매출이 필요합니다. 회사가 직접 공개한 AI 연환산 매출 합은 **{_have:,.0f}억**(" + " · ".join(f"{x['회사']} {x['연환산 매출']:,.0f}" for x in _dr)
                 + f")으로 그 {_have / _need:.0%}입니다. OpenAI·Google·Meta 등은 공개치가 없어 빠져 있어 이 비율은 하한입니다. 가정을 바꿔 보려면 'AI 수익성' 페이지의 '본전 계산'을 보세요.")
+    try:
+        _bs = dep_wall.base_2026()
+        _a, _b = dep_wall.project(0.25, 0.10, 0.05, _bs), dep_wall.project(0.25, 0.10, 0.05, _bs, new_life=6)
+        _rv = float(LT.loc["BIG4", "capex_ttm"] / LT.loc["BIG4", "capex_rev"]) / 1e9
+        _ha, _hb = dep_wall.margin_headwind(_a.loc[2025, "합계"], _a.loc[2029, "합계"], _rv, 0.19), dep_wall.margin_headwind(_b.loc[2025, "합계"], _b.loc[2029, "합계"], _rv, 0.19)
+        st.markdown(f"**감가상각 벽**(예: 2027 CAPEX +25%, 이후 +10%·+5%, 매출 연 +19%): 4사 감가상각이 2025 모형 {_a.loc[2025, '합계'] * 10:,.0f}억 → 2029 **{_a.loc[2029, '합계'] * 10:,.0f}~{_b.loc[2029, '합계'] * 10:,.0f}억 달러**"
+                    f"(과거 구조 유지~신규 투자 6년 상각)로 늘어, 감가상각 ÷ 매출이 {_ha['2025']:.1%} → {_ha['2029']:.1%}~{_hb['2029']:.1%}입니다. 감가상각 외 비용이 매출에 비례한다면 영업이익률을 {_ha['change_pp']:.0f}~{_hb['change_pp']:.0f}%p 누르는 규모입니다(현재 {float(LT.loc['BIG4', 'op_margin']):.1%}). "
+                    "가정과 한계는 'AI 수익성' 페이지의 '감가상각 벽'에서 바꿔 볼 수 있습니다.")
+    except Exception as _e:
+        st.caption(f"감가상각 벽을 계산하지 못했습니다: {type(_e).__name__}")
     st.markdown("**분기별 숫자**(억 달러, %는 전년 대비)")
     _fmt = _qt.copy().astype(object)
     for i in _qt.index:

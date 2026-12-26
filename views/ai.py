@@ -9,7 +9,7 @@ import streamlit as st
 import ai_view
 import ui
 from src.ai import demand_quality
-from src.ai import breakeven, circular, end_demand, holdings, memory
+from src.ai import breakeven, circular, dep_wall, end_demand, holdings, memory
 from src.ai.end_demand import GEMINI_TOKENS as ED_TOKENS
 from ui import badge, level_kind, load, load_parquet_dir, pct, plot
 
@@ -117,6 +117,31 @@ with st.expander("본전 계산 — 쌓인 투자를 회수하려면 연 매출�
     ui.note("식: 필요 연 매출 = 누적 AI CAPEX × (1/수명 + 자본비용) ÷ 현금마진. 앞의 두 항은 이 자산을 소유하는 연간 비용(감가상각 + 투자자가 요구하는 수익)이고, 현금마진은 AI 서비스 매출에서 감가상각·자본비용 이전에 남는 비율입니다. "
             "비중·수명·자본비용·마진은 **공시 값이 아니라 가정**이고 결과를 크게 좌우합니다. 정상 상태 단순화라 투자와 매출의 시차, 이미 감가된 자산, 빅테크 CAPEX 중 AI가 아닌 부분, 광고·검색 등 AI가 다른 사업을 키운 효과(공개치에 안 잡힘)는 반영하지 않았습니다. "
             "공개치는 Microsoft(2026-03), Amazon(2026-06)의 AI 연환산 매출과 Anthropic 최근 분기 × 4이고 서로 겹칠 수 있으며 OpenAI·Google·Meta는 빠져 있어 하한입니다. 이 계산은 거품 여부의 판정이 아니라 '필요한 규모'를 숫자로 보는 용도입니다.")
+
+with st.expander("감가상각 벽 — 이미 쓴 CAPEX가 앞으로 얼마나 비용으로 흘러들어오나(가정을 바꿔 보세요)"):
+    w1, w2, w3, w4 = st.columns(4)
+    g27 = w1.slider("2027 CAPEX 증가율(%)", 0, 80, 25, 5, key="dw_g27") / 100
+    g28 = w2.slider("2028(%)", -10, 40, 10, 5, key="dw_g28") / 100
+    g29 = w3.slider("2029(%)", -10, 40, 5, 5, key="dw_g29") / 100
+    rg = w4.slider("매출 증가율(연, %)", 5, 35, 19, 1, key="dw_rg") / 100
+    base_ = dep_wall.base_2026()
+    pa, pb = dep_wall.project(g27, g28, g29, base_), dep_wall.project(g27, g28, g29, base_, new_life=6)
+    revb = float(B.revenue_ttm) / 1e9 if "revenue_ttm" in B.index else float(B.capex_ttm / B.capex_rev) / 1e9
+    def _fmt(df, nm):
+        t = (df.loc[2025:2029, ["Microsoft", "Alphabet", "Amazon", "Meta", "합계"]] * 10).round(0).T
+        t.columns = [f"{y}{'(모형)' if y == 2025 else 'E'}" for y in t.columns]
+        t.insert(0, "방식", nm)
+        return t
+    st.dataframe(pd.concat([_fmt(pa, "과거 구조 유지"), _fmt(pb, "신규 투자 6년 상각")]), width="stretch")
+    ha, hb = dep_wall.margin_headwind(pa.loc[2025, "합계"], pa.loc[2029, "합계"], revb, rg), dep_wall.margin_headwind(pb.loc[2025, "합계"], pb.loc[2029, "합계"], revb, rg)
+    st.markdown(f"감가상각 합계(억 달러): 2025 모형 **{pa.loc[2025, '합계'] * 10:,.0f}** → 2029 **{pa.loc[2029, '합계'] * 10:,.0f}**(과거 구조) ~ **{pb.loc[2029, '합계'] * 10:,.0f}**(신규 투자 6년 상각). "
+                f"매출이 연 {rg:.0%} 늘면 감가상각 ÷ 매출은 {ha['2025']:.1%} → **{ha['2029']:.1%}~{hb['2029']:.1%}**, 감가상각 외 비용이 매출에 비례한다면 영업이익률을 **{ha['change_pp']:.1f}~{hb['change_pp']:.1f}%p** 누릅니다(현재 4사 영업이익률 {float(B.op_margin):.1%}).")
+    fits = {dep_wall.NAMES[t]: dep_wall.fit(t) for t in dep_wall.CAPEX}
+    st.caption("과거 연간 자료에서 맞춘 평균 상각 연수: " + " · ".join(f"{k} {v[0]}년" for k, v in fits.items()) + ". 2025년 실제 합 1,275억(유형자산 감가상각 기준).")
+    ui.note("회사별로 2016~2025년 연간 CAPEX와 감가상각(SEC 10-K, 회계연도 기준)에서 평균 상각 연수를 맞춘 뒤(직선법), 그 구조로 CAPEX 경로에서 감가상각을 계산했습니다. 연수가 12~15년으로 길게 나오거나 격자 끝에 걸린 경우는 수명이 정확히 식별되지 않았다는 뜻입니다. 표본 밖 점검(2022년까지 맞춰 2023~25년 예측)의 평균 오차는 Meta 9%, Microsoft 16%, Amazon 21%였고 Amazon은 모형이 실제보다 높게 나왔습니다(회사가 서버 수명을 늘림). "
+            "'과거 구조 유지'는 건물·토지가 섞인 과거 평균 수명(12~15년)을 유지해 하한에 가깝고, '신규 투자 6년 상각'은 앞으로 투자가 서버 중심이라 수명이 짧아지는 경우를 가정한 상한에 가깝습니다. 실제는 그 사이이거나 회사가 수명을 다시 늘리면 아래로 갑니다. "
+            "MSFT는 6월 결산이라 달력과 반 년 어긋나고, MSFT·GOOGL은 무형자산 상각이 빠져 있어 총 감가상각(대시보드 분기표, 12개월 약 1,706억)보다 작습니다. 2026년 CAPEX는 공시된 3개 분기 합 + 마지막 분기를 한 번 더 더한 값이며 회사 가이던스와 정의가 다릅니다. "
+            "영업이익률 압박은 감가상각 외 비용이 매출에 비례한다는 단순 가정이고, AI 매출이 늘어나는 효과는 매출 증가율 슬라이더로만 반영됩니다. 예측이 아니라 '이 속도로 투자하면 비용이 얼마나 쌓이는가'를 보는 계산입니다.")
 
 # ── 과거 ────────────────────────────────────────────────────────────────────
 ui.stage("과거", "투자와 수익은 어떻게 변해 왔나", "최근 12개월 기준 전년 대비")
