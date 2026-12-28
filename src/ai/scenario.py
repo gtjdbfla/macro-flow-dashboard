@@ -60,7 +60,7 @@ def evaluate(x: dict) -> list:
     out.append(_c("C", "C2", "하이일드 스프레드 20거래일 변화 −20bp 이하", None if hy is None else hy <= HY_C2, "—" if hy is None else f"{hy:+.0f}bp", f"{HY_C2}bp"))
     s = g("spx_trend")
     out.append(_c("C", "C3", "S&P 500이 200일선 위로 복귀(3거래일 연속)", None if s in (None, "자료 부족") else s == "보유",
-                  "—" if s is None else ("200일선 아래" if s == "이탈" else "200일선 위") + g("spx_gap", ""), "복귀"))
+                  "—" if s is None else (("선 위로 올라왔지만 3거래일 미충족" if g("spx_above") else "200일선 아래") if s == "이탈" else "200일선 위") + g("spx_gap", ""), "복귀"))
     cpi = g("core_cpi_mom")
     out.append(_c("C", "C4", "근원 CPI 전월비 0.2% 미만", None if cpi is None else cpi < CPI_C4, "—" if cpi is None else f"{cpi:+.2f}%", f"{CPI_C4}% 미만"))
     return out
@@ -118,6 +118,7 @@ def inputs(results_dir) -> dict:
         if spx:
             x["spx_trend"] = spx["state"]
             if spx.get("pct_vs_200d") is not None:
+                x["spx_above"] = bool(spx["pct_vs_200d"] > 0)
                 x["spx_gap"] = f" {spx['pct_vs_200d']:+.1%}"
     except Exception:
         pass

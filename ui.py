@@ -61,6 +61,9 @@ h3{font-size:1.2rem!important;margin:1.2rem 0 .5rem!important}
 .mini th{text-align:left;color:#8a99a3;font-weight:600;font-size:.8rem;padding:4px 8px;border-bottom:1px solid #64748b44}
 .mini td{padding:5px 8px;border-bottom:1px solid #64748b22}
 .mini td.r,.mini th.r{text-align:right}
+.key{width:100%;border-collapse:collapse;font-size:.95rem;font-variant-numeric:tabular-nums;margin:.2rem 0 .8rem}
+.key th{text-align:left;color:#8a99a3;font-weight:600;font-size:.8rem;padding:6px 10px;border-bottom:1px solid #64748b44}
+.key td{padding:9px 10px;border-bottom:1px solid #64748b22;line-height:1.5}.key td:first-child{font-weight:700}
 .hold td{padding:8px;vertical-align:top;line-height:2}.hold .chip{margin:2px 4px 2px 0}
 .chain{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;align-items:stretch}
 .step{border:1px solid #64748b44;border-radius:12px;padding:16px 18px;min-width:0}
@@ -96,6 +99,8 @@ h1{font-size:1.55rem!important}
 .mini{display:block;overflow-x:auto;white-space:nowrap;font-size:.85rem}
 .verdict{font-size:.97rem;padding:13px 14px}
 .step{padding:13px 14px}
+.key thead{display:none}.key tr{display:block;padding:9px 0;border-bottom:1px solid #64748b44}
+.key td{display:block;border:0;padding:1px 2px}.key td[data-l="3개월 변화"]::before{content:"3개월 변화 ";color:#8a99a3}
 }
 </style>
 """
@@ -248,6 +253,12 @@ def ev_card(badge_html, title, big, big_label, rows, chips_html=""):
 
 def trio(a, b, c):
     st.markdown(f'<div class="trio">{a}{b}{c}</div>', unsafe_allow_html=True)
+
+
+def key_table(headers, rows):
+    """핵심 표. 휴대폰에서는 행마다 카드로 쌓여 가로 스크롤이 생기지 않는다."""
+    return ('<table class="key"><thead><tr>' + "".join(f"<th>{h}</th>" for h in headers) + "</tr></thead><tbody>"
+            + "".join("<tr>" + "".join(f'<td data-l="{h}">{c}</td>' for h, c in zip(headers, r)) + "</tr>" for r in rows) + "</tbody></table>")
 
 
 def chips(label, names, kind):

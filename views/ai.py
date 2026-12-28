@@ -9,9 +9,11 @@ import streamlit as st
 import ai_view
 import ui
 from src.ai import demand_quality
-from src.ai import breakeven, circular, dep_wall, end_demand, holdings, memory
+from src.ai import audit_grades, borrowers, breakeven, capex_guide, circular, dep_wall, end_demand, keys, status
+from src.ai import numbers as ai_numbers
+from src.ai.scenario import SCENARIOS, counts
 from src.ai.end_demand import GEMINI_TOKENS as ED_TOKENS
-from ui import badge, level_kind, load, load_parquet_dir, pct, plot
+from ui import badge, level_kind, load, load_parquet_dir, plot
 
 meta = load("views/meta.json")
 latest = load("results/ai_latest.parquet")
@@ -28,13 +30,23 @@ fl = {f["id"]: f for f in fobj["flags"]}
 B = latest[latest.ticker == "BIG4"].iloc[0]
 LT = latest.set_index("ticker")
 
+lv = {k: v["level"] for k, v in fl.items()}
+QT = ai_numbers.quarterly()
+
 st.title("AI 수익성 상세")
 ui.freshness(meta)
-cash_msg = ("투자 후 남은 잉여현금흐름은 전년보다 줄었습니다."
-            if B.fcf_chg < 0 else "잉여현금흐름의 전년 대비 변화를 확인합니다.")
-st.markdown(f"**클라우드 매출과 마진, 투자 후 남는 현금, 자금조달 여력**을 함께 봅니다. "
-            f"Big4의 현금 CAPEX는 최근 12개월 전년 대비 {B.capex_yoy:+.0%}였습니다. {cash_msg}")
-ai_view.fundamentals(latest, cloud_latest, slt)
+
+n_tw = 0
+if tw is not None and len(tw):
+    m = tw[tw.ticker.isin(["2330", "2317", "2382", "6669", "3231", "2356", "2376", "2345"])].sort_values("month").groupby("ticker").tail(1)
+    n_tw = int((m.yoy > 20).sum())
+g10 = spreads[(spreads.ticker == "GOOGL") & (spreads.bucket == "10Y") & (spreads.currency == "USD") & (spreads.filed >= "2025-01-01")].sort_values("filed")
+g10_txt = f"{g10.spread_bp.iloc[0]:.0f}→{g10.spread_bp.iloc[-1]:.0f}bp" if len(g10) >= 2 else "—"
+_cash = ai_numbers.big4_cash()
+_ocf12 = _cash.ocf.tail(4).sum() / _cash.ocf.iloc[-8:-4].sum() - 1
+st.markdown(f"**{status.ai_headline(status.demand(lv), B.opinc_yoy, B.fcf_chg, B.capex_yoy, _ocf12, status.funding(lv))}** 빅테크 4사의 {status.fcf_text(_cash.fcf)}입니다.")
+st.markdown(ui.key_table(["지표", "지금", "비교", "상태", "뜻"], [(a, b, x, badge(s, status.KIND[s]), m) for a, b, x, s, m in keys.rows(hist, fl)]), unsafe_allow_html=True)
+ui.note("투자한 돈이 돌아오는지 직접 보여주는 6개만 골랐습니다. 개선·악화는 1년 전과 비교한 것입니다. 회사 전체 재무라 AI만의 숫자가 아닙니다. NVIDIA 매출과 대만 월매출은 빅테크가 쓴 돈의 반대편이라 뺐고, 나머지 지표는 아래 '더 보기'에 있습니다.")
 
 _fp = load("views/ai_forecast.parquet")
 if _fp is not None:
@@ -44,104 +56,6 @@ if _fp is not None:
            f"영업현금흐름 {_Pf.loc['ocf'].proj/1e8:,.0f}억({_Pf.loc['ocf'].growth*100:+.0f}%), 잉여현금흐름은 {_fc.now_ttm/1e8:,.0f}억 → 약 {_fc.proj/1e8:,.0f}억 달러입니다.")
 else:
     _fx = ""
-
-guide_ = load("results/ai_guide.json")
-if guide_ and guide_.get("snapshot", {}).get("bubble"):
-    bb = guide_["snapshot"]["bubble"]
-    mark = {True: "예", False: "아니오", None: "판정 불가"}
-    n_ok, n_res, n_w, n_warn = ui.bubble_counts(bb)
-    st.markdown(f"#### 거품론 점검표 — 해소 조건 {n_ok}/{n_res} 충족 · 악화 신호 {n_w}/{n_warn} 발생")
-    st.caption("거품론이 풀리려면 무엇이 확인돼야 하는지(해소 조건)와 거품론이 맞았음을 알리는 신호(악화 신호)를 매주 같은 틀로 점검합니다. "
-               "점검 목록이며 합계에 예측력이 있다고 주장하지 않습니다. 정책 불확실성(연준·데이터센터 규제·칩 수출 규제)은 자동 판정하지 않고 주간 브리핑이 뉴스로 답합니다.")
-    ui.bubble_tables(bb)
-    with st.expander("AI 지표 구분력 점검 — 이후 6개월 반도체(SOXX) 수익률 (2026-12-17)"):
-        from src.ai import audit_grades
-        st.dataframe(pd.DataFrame([{"신호": a[0], "켜진 분기": a[1], "꺼진 분기": a[2], "SOXX 6개월 켜짐%": a[3], "꺼짐%": a[4], "차이%p": a[5], "90% 구간%p": a[6], "판정": a[7]}
-                                   for a in audit_grades.AI_AUDIT]), hide_index=True, width="stretch")
-        ui.note("빅테크 4사 분기 공시(공시일 다음 거래일부터)에서 신호를 만들고 이후 126거래일 SOXX 수익률을 켜짐/꺼짐으로 비교했습니다(2010년 이후 49개 분기 안팎). "
-                "90% 구간은 분기를 다시 뽑아(부트스트랩) 만든 차이의 구간으로, 0을 포함하면 우연과 구분되지 않습니다. 분기 단위라 독립 표본이 매우 적고 같은 과거로 만든 검정입니다. "
-                "점검 결과 AI 지표가 반도체 하락을 미리 알린다는 근거는 없었습니다. 이 지표들은 번 돈과 쓰는 돈의 상태를 보는 용도입니다.")
-    ui.note("기준은 현재 값(대부분 악화 방향)을 이미 안 상태에서 정했습니다. 그래서 지금 대부분 '아니오'인 것은 예정된 결과입니다. "
-            "판정 불가는 자료가 오래돼서 판단을 미룬 항목입니다.")
-
-
-
-def kind_of(ids, bad_if_any=False):
-    ks = [level_kind(fl[i]["level"]) for i in ids if i in fl]
-    if not ks:
-        return "mid"
-    if any(k == "bad" for k in ks):
-        return "bad"
-    if any(k == "warn" for k in ks):
-        return "warn"
-    return "good" if all(k == "good" for k in ks) else "mid"
-
-
-n_tw = 0
-if tw is not None and len(tw):
-    m = tw[tw.ticker.isin(["2330", "2317", "2382", "6669", "3231", "2356", "2376", "2345"])].sort_values("month").groupby("ticker").tail(1)
-    n_tw = int((m.yoy > 20).sum())
-g10 = spreads[(spreads.ticker == "GOOGL") & (spreads.bucket == "10Y") & (spreads.currency == "USD") & (spreads.filed >= "2025-01-01")].sort_values("filed")
-g10_txt = f"{g10.spread_bp.iloc[0]:.0f}→{g10.spread_bp.iloc[-1]:.0f}bp" if len(g10) >= 2 else "—"
-steps = [
-    ("1 투자", "투자(CAPEX)", "warn" if B.capex_yoy > 0.5 else "mid",
-     f"Big4 12개월 CAPEX <b>{B.capex_ttm/1e8:,.0f}억 달러</b><br>전년 대비 <b>{pct(B.capex_yoy*100)}</b>"),
-    ("2 수요", "클라우드·공급망", kind_of(["F4", "F6", "F7", "F8", "F16", "F17", "F18"]),
-     f"위 회사별 공시 실적 참고<br>대만 핵심 8사 중 <b>{n_tw}사</b> 월매출 +20%↑"),
-    ("3 이익·현금", "회수와 현금흐름", kind_of(["F1", "F2", "F14"]),
-     f"매출 {pct(B.rev_yoy*100)} · 영업이익 {pct(B.opinc_yoy*100)}<br>FCF 전년 대비 <b>{B.fcf_chg/1e8:+,.0f}억 달러</b>"),
-    ("4 조달", "자금 조달", kind_of(["F3", "F9", "F10", "F11", "F12"]),
-     f"오라클 CAPEX/영업현금흐름 <b>{LT.loc['ORCL','capex_ocf']:.2f}</b> · 코어위브 <b>{LT.loc['CRWV','capex_ocf']:.1f}</b><br>알파벳 10년 신규발행 가산금리 {g10_txt}"),
-]
-lab = {"good": "양호", "warn": "주의", "bad": "경고", "mid": "중립"}
-html = '<div class="chain">' + "".join(
-    f'<div class="step {k}"><div class="n">STEP {n}</div><div class="t">{t} {badge(lab[k], k)}</div><div class="kv">{kv}</div></div>' for n, t, k, kv in steps) + "</div>"
-
-
-with st.expander("본전 계산 — 쌓인 투자를 회수하려면 연 매출이 얼마나 필요한가(가정을 바꿔 보세요)"):
-    bk = breakeven.cumulative_capex()
-    dr = breakeven.disclosed_ai_revenue()
-    g1, g2, g3, g4 = st.columns(4)
-    share = g1.slider("AI 관련 비중(%)", 20, 100, 60, 5, key="be_share") / 100
-    life = g2.slider("수명(년)", 4, 10, 6, 1, key="be_life")
-    coc = g3.slider("자본비용(%)", 6, 14, 10, 1, key="be_coc") / 100
-    mar = g4.slider("현금마진(%)", 30, 70, 50, 5, key="be_mar") / 100
-    K = bk["total"] * share
-    need = breakeven.required_revenue(K, life, coc, mar)
-    have = sum(x["연환산 매출"] for x in dr)
-    st.markdown(f"누적 CAPEX(2023~{bk['last']}, 6사) **{bk['total']:,.0f}억** × AI 비중 {share:.0%} = **{K:,.0f}억 달러** → 필요한 연 매출 **{need:,.0f}억 달러**. "
-                f"회사가 직접 공개한 AI 연환산 매출 합 **{have:,.0f}억**은 필요액의 **{have / need:.0%}**입니다.")
-    st.dataframe(pd.DataFrame(dr)[["회사", "기준", "연환산 매출", "비고"]], hide_index=True, width="stretch")
-    st.markdown("**필요한 연 매출(억 달러)** — 수명과 현금마진을 바꿀 때(AI 비중·자본비용은 위 값)")
-    st.dataframe(breakeven.grid(K, r=coc).round(0), width="stretch")
-    ui.note("식: 필요 연 매출 = 누적 AI CAPEX × (1/수명 + 자본비용) ÷ 현금마진. 앞의 두 항은 이 자산을 소유하는 연간 비용(감가상각 + 투자자가 요구하는 수익)이고, 현금마진은 AI 서비스 매출에서 감가상각·자본비용 이전에 남는 비율입니다. "
-            "비중·수명·자본비용·마진은 **공시 값이 아니라 가정**이고 결과를 크게 좌우합니다. 정상 상태 단순화라 투자와 매출의 시차, 이미 감가된 자산, 빅테크 CAPEX 중 AI가 아닌 부분, 광고·검색 등 AI가 다른 사업을 키운 효과(공개치에 안 잡힘)는 반영하지 않았습니다. "
-            "공개치는 Microsoft(2026-03), Amazon(2026-06)의 AI 연환산 매출과 Anthropic 최근 분기 × 4이고 서로 겹칠 수 있으며 OpenAI·Google·Meta는 빠져 있어 하한입니다. 이 계산은 거품 여부의 판정이 아니라 '필요한 규모'를 숫자로 보는 용도입니다.")
-
-with st.expander("감가상각 벽 — 이미 쓴 CAPEX가 앞으로 얼마나 비용으로 흘러들어오나(가정을 바꿔 보세요)"):
-    w1, w2, w3, w4 = st.columns(4)
-    g27 = w1.slider("2027 CAPEX 증가율(%)", 0, 80, 25, 5, key="dw_g27") / 100
-    g28 = w2.slider("2028(%)", -10, 40, 10, 5, key="dw_g28") / 100
-    g29 = w3.slider("2029(%)", -10, 40, 5, 5, key="dw_g29") / 100
-    rg = w4.slider("매출 증가율(연, %)", 5, 35, 19, 1, key="dw_rg") / 100
-    base_ = dep_wall.base_2026()
-    pa, pb = dep_wall.project(g27, g28, g29, base_), dep_wall.project(g27, g28, g29, base_, new_life=6)
-    revb = float(B.revenue_ttm) / 1e9 if "revenue_ttm" in B.index else float(B.capex_ttm / B.capex_rev) / 1e9
-    def _fmt(df, nm):
-        t = (df.loc[2025:2029, ["Microsoft", "Alphabet", "Amazon", "Meta", "합계"]] * 10).round(0).T
-        t.columns = [f"{y}{'(모형)' if y == 2025 else 'E'}" for y in t.columns]
-        t.insert(0, "방식", nm)
-        return t
-    st.dataframe(pd.concat([_fmt(pa, "과거 구조 유지"), _fmt(pb, "신규 투자 6년 상각")]), width="stretch")
-    ha, hb = dep_wall.margin_headwind(pa.loc[2025, "합계"], pa.loc[2029, "합계"], revb, rg), dep_wall.margin_headwind(pb.loc[2025, "합계"], pb.loc[2029, "합계"], revb, rg)
-    st.markdown(f"감가상각 합계(억 달러): 2025 모형 **{pa.loc[2025, '합계'] * 10:,.0f}** → 2029 **{pa.loc[2029, '합계'] * 10:,.0f}**(과거 구조) ~ **{pb.loc[2029, '합계'] * 10:,.0f}**(신규 투자 6년 상각). "
-                f"매출이 연 {rg:.0%} 늘면 감가상각 ÷ 매출은 {ha['2025']:.1%} → **{ha['2029']:.1%}~{hb['2029']:.1%}**, 감가상각 외 비용이 매출에 비례한다면 영업이익률을 **{ha['change_pp']:.1f}~{hb['change_pp']:.1f}%p** 누릅니다(현재 4사 영업이익률 {float(B.op_margin):.1%}).")
-    fits = {dep_wall.NAMES[t]: dep_wall.fit(t) for t in dep_wall.CAPEX}
-    st.caption("과거 연간 자료에서 맞춘 평균 상각 연수: " + " · ".join(f"{k} {v[0]}년" for k, v in fits.items()) + ". 2025년 실제 합 1,275억(유형자산 감가상각 기준).")
-    ui.note("회사별로 2016~2025년 연간 CAPEX와 감가상각(SEC 10-K, 회계연도 기준)에서 평균 상각 연수를 맞춘 뒤(직선법), 그 구조로 CAPEX 경로에서 감가상각을 계산했습니다. 연수가 12~15년으로 길게 나오거나 격자 끝에 걸린 경우는 수명이 정확히 식별되지 않았다는 뜻입니다. 표본 밖 점검(2022년까지 맞춰 2023~25년 예측)의 평균 오차는 Meta 9%, Microsoft 16%, Amazon 21%였고 Amazon은 모형이 실제보다 높게 나왔습니다(회사가 서버 수명을 늘림). "
-            "'과거 구조 유지'는 건물·토지가 섞인 과거 평균 수명(12~15년)을 유지해 하한에 가깝고, '신규 투자 6년 상각'은 앞으로 투자가 서버 중심이라 수명이 짧아지는 경우를 가정한 상한에 가깝습니다. 실제는 그 사이이거나 회사가 수명을 다시 늘리면 아래로 갑니다. "
-            "MSFT는 6월 결산이라 달력과 반 년 어긋나고, MSFT·GOOGL은 무형자산 상각이 빠져 있어 총 감가상각(대시보드 분기표, 12개월 약 1,706억)보다 작습니다. 2026년 CAPEX는 공시된 3개 분기 합 + 마지막 분기를 한 번 더 더한 값이며 회사 가이던스와 정의가 다릅니다. "
-            "영업이익률 압박은 감가상각 외 비용이 매출에 비례한다는 단순 가정이고, AI 매출이 늘어나는 효과는 매출 증가율 슬라이더로만 반영됩니다. 예측이 아니라 '이 속도로 투자하면 비용이 얼마나 쌓이는가'를 보는 계산입니다.")
 
 # ── 과거 ────────────────────────────────────────────────────────────────────
 ui.stage("과거", "투자와 수익은 어떻게 변해 왔나", "최근 12개월 기준 전년 대비")
@@ -166,76 +80,184 @@ with c2:
     plot(fig, 280, legend=False)
     ui.note("회사 전체 영업이익의 전년 대비 증가액을 1년 전 12개월 CAPEX로 나눈 값입니다. AI 투자로 발생한 이익을 분리할 수 없어, 점선은 이 비율의 과거 하위 3분위 경계로만 읽습니다.")
 
+with st.expander("분기별 숫자 — CAPEX · 약정 · 현금흐름 · 매출 · 수주잔고"):
+    _an = ai_numbers.annual()
+    _tw = ai_numbers.taiwan_monthly(3)
+    st.markdown("**연간 CAPEX**(억 달러, 달력 연도) — 빅테크 4사(MSFT·GOOGL·AMZN·META)와 빚으로 짓는 쪽(Oracle·CoreWeave)")
+    st.dataframe(_an.round(0), hide_index=True, width="stretch")
+    _qt = QT
+    st.markdown("**분기별 숫자**(억 달러, %는 전년 대비)")
+    _fmt = _qt.copy().astype(object)
+    for i in _qt.index:
+        _fmt.loc[i] = [("" if pd.isna(v) else (f"{v:+.0f}%" if "%" in i else f"{v:,.0f}")) for v in _qt.loc[i]]
+    st.dataframe(_fmt, width="stretch")
+    if len(_tw):
+        st.markdown("대만 AI 서버·부품 공급망 " + str(int(_tw.n.iloc[-1])) + "사 월매출 전년 대비: " + " · ".join(f"{i:%Y-%m} {r['전년 대비 %']:+.0f}%" for i, r in _tw.iterrows()))
+    ui.note("모두 회사 전체 재무(SEC 공시)라 AI에만 쓴 금액이 아닙니다. 빅테크 CAPEX에는 일반 데이터센터·물류 등이 섞입니다. 회계 분기가 다른 회사(Oracle·NVIDIA·Micron)는 분기 중간 시점이 속한 달력 분기에 넣었습니다. "
+            "장부 밖 약정 줄은 회사마다 포함 범위가 달라 서로 더하거나 비교하지 마세요. '수기'는 10-Q 본문에서 옮긴 값이고 빈칸은 확인하지 못한 분기입니다(Microsoft 2026Q2는 2차 출처). "
+            "수주잔고는 MSFT·GOOGL·ORCL·CRWV 합(Amazon·Meta는 공시 형식이 달라 제외). BEA는 정부 국민계정의 미국 컴퓨터·주변기기 설비투자(연율)입니다. 대만 공급망은 TWSE 월매출(Quanta·Wiwynn 등). "
+            "올해 연간 수치는 공시된 분기까지의 합이고, 전년 대비는 작년 같은 분기 수와 비교했습니다.")
 
-# ── 현재 ────────────────────────────────────────────────────────────────────
-ui.stage("현재", "지금 네 단계는 어떤 상태인가", "투자 → 수요 → 이익·현금 → 조달")
-st.markdown(html, unsafe_allow_html=True)
-ui.note('<p class="note">상태 판정은 근거·방법 페이지의 규칙 중 각 단계에 관련된 항목을 묶었습니다. 종합 점수는 가중치를 검증할 표본이 없어 만들지 않았습니다.</p>')
-
-
-hf = load("results/ai_holdings_fundamentals.parquet")
-hp = load("results/ai_holdings_prices.parquet")
-if hf is not None and hp is not None:
-    st.markdown("#### 내 보유 업종 점검 — 메모리 · 광통신 · 전력 인프라")
-    st.caption("네 업종(NVIDIA·메모리·광통신·전력)은 모두 빅테크·네오클라우드의 AI 투자에서 나오는 수요라서, 같은 신호(F1~F4, F9~F11, F16)에 함께 노출됩니다. "
-               "표시만 하며 종합 등급은 만들지 않습니다.")
-    h1, h2 = st.columns([1.35, 1], gap="large")
-    with h1:
-        st.markdown("**회사별 최신 분기 실적** (SEC 공시)")
-        ft = pd.DataFrame({"업종": hf.group, "회사": hf.name, "분기말": pd.to_datetime(hf.quarter_end).dt.strftime("%Y-%m-%d"),
-                           "매출 전년비%": hf.yoy * 100, "가속도(%p)": hf.accel * 100, "매출총이익률%": hf.gm * 100,
-                           "마진 변화(%p)": hf.gm_chg * 100, "수주잔고 전년비%": hf.rpo_yoy * 100})
-        st.dataframe(ft.round(1), hide_index=True, width="stretch", height=480)
-        ui.note("가속도는 매출 전년비가 1년 전보다 얼마나 빨라졌는지입니다. Micron 매출총이익률은 메모리 가격의 대용으로 SK하이닉스 실적보다 먼저 나옵니다. "
-                "수주잔고(RPO)는 공시하는 회사만 표시합니다. 회계 분기말이 서로 달라 단순 비교는 조심해야 합니다. "
-                "SK하이닉스와 한국 전력·광통신 종목은 SEC 재무가 없어 주가만 표시합니다.")
-    with h2:
-        st.markdown("**주가는 지금 어디에 있나** (52주 고점 대비 · 최근 수익률)")
-        pt = pd.DataFrame({"보유": np.where(hp.owned, "★", ""), "종목": hp.name, "고점 대비%": hp.dd_52w * 100, "1개월%": hp.ret_1m * 100,
-                           "3개월%": hp.ret_3m * 100})
-        st.dataframe(pt.sort_values(["보유", "고점 대비%"], ascending=[False, True]).round(1), hide_index=True, width="stretch", height=480)
-        ui.note(f"★는 직접 보유한다고 알려주신 종목입니다. 기준일 {pd.to_datetime(hp.last_date).max():%Y-%m-%d}. 수정주가 종가, 거래일 기준입니다. "
-                "실적은 좋아지는데 주가가 크게 내려 있다는 것은, 시장이 지금의 실적보다 앞으로의 투자 지속성이나 조달 위험을 보고 있을 가능성을 뜻합니다. "
-                "이유를 이 표만으로 단정할 수는 없습니다.")
-
-    dr = memory.history()
-    if len(dr):
-        st.markdown("**메모리 현물가** (DRAMeXchange, USD)")
-        ms = memory.summary(dr)
-        m1, m2 = st.columns([1.35, 1], gap="large")
-        with m1:
-            st.dataframe(ms.assign(기준일=ms.기준일.dt.strftime("%Y-%m-%d"), 고점일=ms.고점일.dt.strftime("%Y-%m-%d")).round(2),
-                         hide_index=True, width="stretch")
-        with m2:
-            dd = memory.daily(dr[dr.kind == "chip"])
-            fig = go.Figure()
-            for item, g in dd.groupby("item"):
-                fig.add_scatter(x=g.day, y=g.price, name=item.replace(" (2Gx8)", ""), mode="lines")
-            plot(fig, 260, key="ai_dram_spot")
-        ui.note(f"현물가는 유통시장 호가라 제조사 계약가(분기 협상, 유료 자료)와 다르고 먼저·크게 움직입니다. 칩은 하루 여러 번, 모듈은 대개 주 1회 갱신되며 "
-                f"표는 하루 마지막 값을 씁니다. 관측 고점은 수집 시작({memory.daily(dr).day.min():%Y-%m-%d}) 이후 값입니다. HBM 가격은 공개 자료가 없습니다. "
-                "표시만 하며 판정은 하지 않습니다(현물가가 계약가·실적을 앞선다는 가설은 아직 검증하지 않았습니다).")
-
-    with st.expander("Fermi — 확인된 사실 (10-Q 2026-09-30)"):
-        fm = pd.DataFrame(holdings.FERMI_FACTS, columns=["기준", "항목", "내용"])
-        st.dataframe(fm, hide_index=True, width="stretch")
-        st.markdown(f"[Fermi 10-Q 원문]({holdings.FERMI_10Q})")
-        st.caption("다른 보유 종목과 달리 매출이 없는 개발 단계 회사입니다. 업종 신호보다 임차인 계약, 자금 조달, 토지 임대 착공 통지 기한 같은 개별 사건이 중요합니다.")
-
-with st.expander("순환 구조 — 공시로 확인한 돈의 연결고리"):
-    st.caption("공급자·클라우드가 AI 기업에 투자하거나 지원하면, 그 돈이 다시 그 회사의 칩과 클라우드를 사는 데 쓰이는 구조입니다. 위법이라는 뜻이 아니라 "
-               "매출 일부가 외부 고객이 아닌 공급자 자신의 자본에서 나올 수 있다는 점을 보는 항목입니다. 회사 공시 값만 옮겼고 판정은 하지 않습니다. 금액 단위는 억 달러입니다.")
-    ft = circular.facts()
-    st.dataframe(ft.drop(columns="출처").assign(출처=ft.출처), hide_index=True, width="stretch",
-                 column_config={"출처": st.column_config.LinkColumn("원문", display_text="열기")})
-    ui.note("NVIDIA 고객 지원성 약정(보증·네오클라우드·지분투자·클라우드 서비스)과 Anthropic 약정은 위 표 대신 수요의 질(F16)과 최종 수요 섹션에 있습니다. "
-            "OpenAI, 소프트뱅크, CoreWeave 대출자의 약정은 아직 추적하지 않습니다. Amazon의 평가이익은 실제 현금이 아니라 Anthropic 신규 투자 가격에 맞춘 장부상 이익이며, "
-            "Anthropic이 상장한 뒤 주가에 따라 달라집니다.")
-
+with st.expander("앞으로의 세 갈래 — 어느 조건이 충족됐나"):
+    conds = ((load("results/ai_guide.json") or {}).get("snapshot") or {}).get("scenario") or []
+    if conds:
+        mark = {True: "✅", False: "·", None: "–"}
+        for col, (k, (name, desc)) in zip(st.columns(3, gap="medium"), SCENARIOS.items()):
+            v = counts(conds)[k]
+            with col:
+                st.markdown(f"**{k}. {name}** — {v['met']}/{v['known']} 충족"
+                            + (f" <span class='muted'>(판정 불가 {v['total'] - v['known']})</span>" if v["total"] > v["known"] else ""), unsafe_allow_html=True)
+                st.caption(desc)
+                t = pd.DataFrame([{"": mark[x["met"]], "조건": x["text"], "지금": x["now"], "기준": x["rule"] + (f" · {x['gap']}" if x["gap"] else ""),
+                                   "과거 점검": audit_grades.SCENARIO_GRADE.get(x["id"], "").split("(")[0]}
+                                  for x in conds if x["scenario"] == k])
+                st.dataframe(t, hide_index=True, width="stretch")
+    else:
+        st.caption("시나리오 조건이 아직 계산되지 않았습니다(다음 자동 갱신 때 채워집니다).")
+    st.markdown("**시장이 가정한 숫자 vs 손익분기** — 2027년 빅테크 CAPEX 증가율")
+    be = [B.ocf_ttm * (1 + g) / B.capex_ttm - 1 for g in (0.10, 0.20)]
+    gnow = next((i for i in (load("results/ai_early_warning.json") or {}).get("indicators", []) if i["id"] == "EW10"), {})
+    st.markdown(ui.kpis([
+        ("잉여현금흐름이 0이 되는 증가율", f"{be[0]:+.0%} ~ {be[1]:+.0%}", "영업현금흐름 +10~20% 가정"),
+        ("증권가 추정", " / ".join(f"{x[3]:+d}%" for x in capex_guide.STREET), " · ".join(f"{x[0]}({x[1]}, {x[2]})" for x in capex_guide.STREET)),
+        ("회사 가이던스", "미입력" if gnow.get("value") is None else f"{gnow['value']:+.0f}%", "1월 말~2월 초 4분기 실적에서 발표"),
+    ]), unsafe_allow_html=True)
+    st.caption("증권가 추정이 손익분기 범위 안이나 위에 있으면, 시장은 이미 '빅테크도 남는 현금이 거의 없어지는 해'를 가정하고 있다는 뜻입니다. "
+               "가이던스가 이보다 높으면 빅테크도 외부 조달이 늘어 금리에 더 민감해지고, 크게 낮으면 공급망(NVIDIA·메모리·전력) 매출 전망이 내려갑니다. "
+               "증권가 추정은 범위와 집계 시점이 서로 달라 참고용입니다.")
+    ui.note("조건 충족 개수는 예측이 아니라 어느 갈래의 조건이 켜져 있는지 세는 것입니다. A와 B는 동시에 진행될 수 있습니다. '과거 점검'은 1999~2026 QQQ 하락 점검(또는 2010~ SOXX 점검) 결과이고, 검정 불가는 자료가 3년 이하라는 뜻입니다. "
+            "조건과 기준은 docs/AI_PROFITABILITY.md(2026-12-15)에 먼저 등록했습니다.")
 
 st.divider()
-FULL = st.toggle("더 보기 — 수요의 질 · 최종 수요 · 신용 · 12개월 전망 · 검증", value=False, key="ai_full")
+FULL = st.toggle("더 보기 — 나머지 지표와 자료 전체", value=False, key="ai_full")
 if FULL:
+    ai_view.fundamentals(latest, cloud_latest, slt)
+    with st.expander("최근 실적 발표(10-Q 공시 전 회사 발표치)"):
+        _rl = pd.DataFrame(ai_numbers.RECENT_RELEASES, columns=["회사", "분기", "항목", "내용", "출처"])
+        st.dataframe(_rl, hide_index=True, width="stretch", column_config={"출처": st.column_config.LinkColumn("원문", display_text="열기")})
+
+    with st.expander("빚으로 짓는 쪽 6사 — 현금으로 얼마나 버티나"):
+        _bpx = {}
+        for _t in borrowers.NAMES:
+            _d = load_parquet_dir(f"px_{_t}.parquet")
+            if _d is not None:
+                _bpx[_t] = (_d["adjclose"] if "adjclose" in _d else _d["close"])
+        _bt = borrowers.table(prices=_bpx)
+        _bfmt = _bt.copy()
+        for c_ in ("12개월 매출", "12개월 CAPEX", "12개월 영업현금흐름", "차입금", "현금", "부족액(CAPEX−영업현금흐름)"):
+            _bfmt[c_] = _bt[c_].map(lambda v: "-" if pd.isna(v) else f"{v:,.0f}")
+        _bfmt["CAPEX ÷ 영업현금흐름"] = _bt["CAPEX ÷ 영업현금흐름"].map(lambda v: "영업적자" if pd.isna(v) else f"{v:.1f}배")
+        _bfmt["차입금 1년 전 대비 %"] = _bt["차입금 1년 전 대비 %"].map(lambda v: "-" if pd.isna(v) else f"{v:+.0f}%")
+        _bfmt["현금으로 버티는 기간(년)"] = _bt["현금으로 버티는 기간(년)"].map(lambda v: "여유" if np.isinf(v) else f"{v:.1f}년")
+        _bfmt["52주 고점 대비 %"] = _bt["52주 고점 대비 %"].map(lambda v: "-" if pd.isna(v) else f"{v:+.0f}%")
+        st.dataframe(_bfmt, hide_index=True, width="stretch")
+        ui.note("'현금으로 버티는 기간'은 현금 ÷ (12개월 CAPEX − 영업현금흐름)로, 신규 조달 없이 지금 속도의 부족액을 메울 수 있는 기간입니다(리스 부채·미사용 한도·계약 자금·12개월 내 만기는 반영하지 않아 단순합니다). "
+                "IREN·Applied Digital·TeraWulf·Cipher는 암호화폐 채굴·호스팅에서 AI 임대로 전환한 회사로 Oracle·CoreWeave와 규모·사업이 다릅니다. "
+                "선정 기준(2026-12-25 사전 등록)과 제외한 회사(Nebius는 10-Q가 없어 자동 수집 불가, Core Scientific은 CAPEX 기준 미달 등)는 docs/AI_PROFITABILITY.md에 있습니다. "
+                "회계 분기가 달라 기준 분기를 함께 적었습니다(Applied Digital은 8월 결산).")
+
+    with st.expander("주가에 이미 반영된 것 — AI 수익성 우려를 가격이 얼마나 담았나"):
+        try:
+            from src.ai import priced
+            _v = load("results/ai_valuation.parquet")
+            _hp2 = load("results/ai_holdings_prices.parquet")
+            grp = []
+            if _v is not None:
+                V = _v.set_index("ticker")
+                grp.append(("돈을 쓰는 쪽(빅테크 4사 평균)", f"{V.loc[['MSFT', 'GOOGL', 'AMZN', 'META'], 'dd52'].mean():+.0%}", "MSFT·GOOGL·AMZN·META"))
+                _bdd = {}
+                for _t in borrowers.NAMES:
+                    _d = load_parquet_dir(f"px_{_t}.parquet")
+                    if _d is not None:
+                        _s = (_d["adjclose"] if "adjclose" in _d else _d["close"]).dropna()
+                        _bdd[borrowers.NAMES[_t]] = float(_s.iloc[-1] / _s.tail(252).max() - 1)
+                if _bdd:
+                    grp.append(("빚으로 짓는 쪽(6사 평균)", f"{np.mean(list(_bdd.values())):+.0%}", " · ".join(f"{k} {v:+.0%}" for k, v in _bdd.items())))
+            if _hp2 is not None:
+                H2 = _hp2.set_index("ticker")
+                sup = [t for t in ("NVDA", "MU") if t in H2.index]
+                grp.append(("돈을 받는 쪽(NVIDIA·Micron)", f"{H2.loc[sup, 'dd_52w'].mean():+.0%}", " · ".join(f"{t} {H2.loc[t, 'dd_52w']:+.0%}" for t in sup)))
+            if grp:
+                st.dataframe(pd.DataFrame(grp, columns=["구분", "52주 고점 대비(평균)", "종목"]), hide_index=True, width="stretch")
+            nv = priced.trailing("NVDA")
+            if nv:
+                rows_ = [{"비교 기준(과거 저점)": f"{lab} {d}", "그때 후행 PER": pe, "지금 주가가 가정하는 12개월 순이익 변화": f"{priced.implied_change(nv['pe'], pe):+.0%}", "그 뒤 실제": memo}
+                         for lab, d, _, pe, memo in priced.NVDA_TROUGHS]
+                st.markdown(f"NVIDIA 후행 PER **{nv['pe']:.1f}배**({nv['asof']:%Y-%m-%d}, 2012년 이후 하위 {nv['pct'] * 100:.0f}%, 중앙값 {nv['median']:.0f}배). "
+                            "과거 큰 하락기 저점의 PER로 거래된다고 보면 지금 주가가 가정하는 이익 변화:")
+                st.dataframe(pd.DataFrame(rows_), hide_index=True, width="stretch")
+            ds = priced.DRAWDOWN_STUDY["NVDA"]
+            st.caption(f"과거 NVIDIA가 52주 고점 대비 −40%에 처음 닿은 {ds['n']}번: 그 뒤 추가 최대 하락 중앙값 {ds['further_median']}%(범위 {ds['further_range'][0]}~{ds['further_range'][1]}%), "
+                       f"12개월 뒤 수익률 중앙값 +{ds['m12_median']}%(범위 {ds['m12_range'][0]}~+{ds['m12_range'][1]}%, 오른 경우 {ds['m12_pos']}번). 이익이 실제로 무너진 2001~02년·2008년은 더 빠졌고, "
+                       "이익이 유지·회복된 경우는 1년 뒤 올랐습니다. Micron 같은 메모리는 이익 정점에서 PER이 낮게 나오는 업종이라 이 계산을 쓰지 않습니다(과거 저점 PER 2.5~9.2배, 그 뒤 순이익 −36~−129%). "
+                       "후행 PER은 SEC 10-Q 기준이라 Micron의 12월 발표 분기는 아직 빠져 있습니다. 예측이 아닙니다.")
+        except Exception as e:
+            st.caption(f"반영 정도를 계산하지 못했습니다: {type(e).__name__}")
+
+    with st.expander("본전 계산 — 쌓인 투자를 회수하려면 연 매출이 얼마나 필요한가(가정을 바꿔 보세요)"):
+        bk = breakeven.cumulative_capex()
+        dr = breakeven.disclosed_ai_revenue()
+        g1, g2, g3, g4 = st.columns(4)
+        share = g1.slider("AI 관련 비중(%)", 20, 100, 60, 5, key="be_share") / 100
+        life = g2.slider("수명(년)", 4, 10, 6, 1, key="be_life")
+        coc = g3.slider("자본비용(%)", 6, 14, 10, 1, key="be_coc") / 100
+        mar = g4.slider("현금마진(%)", 30, 70, 50, 5, key="be_mar") / 100
+        K = bk["total"] * share
+        need = breakeven.required_revenue(K, life, coc, mar)
+        have = sum(x["연환산 매출"] for x in dr)
+        st.markdown(f"누적 CAPEX(2023~{bk['last']}, 6사) **{bk['total']:,.0f}억** × AI 비중 {share:.0%} = **{K:,.0f}억 달러** → 필요한 연 매출 **{need:,.0f}억 달러**. "
+                    f"회사가 직접 공개한 AI 연환산 매출 합 **{have:,.0f}억**은 필요액의 **{have / need:.0%}**입니다.")
+        st.dataframe(pd.DataFrame(dr)[["회사", "기준", "연환산 매출", "비고"]], hide_index=True, width="stretch")
+        st.markdown("**필요한 연 매출(억 달러)** — 수명과 현금마진을 바꿀 때(AI 비중·자본비용은 위 값)")
+        st.dataframe(breakeven.grid(K, r=coc).round(0), width="stretch")
+        ui.note("식: 필요 연 매출 = 누적 AI CAPEX × (1/수명 + 자본비용) ÷ 현금마진. 앞의 두 항은 이 자산을 소유하는 연간 비용(감가상각 + 투자자가 요구하는 수익)이고, 현금마진은 AI 서비스 매출에서 감가상각·자본비용 이전에 남는 비율입니다. "
+                "비중·수명·자본비용·마진은 **공시 값이 아니라 가정**이고 결과를 크게 좌우합니다. 정상 상태 단순화라 투자와 매출의 시차, 이미 감가된 자산, 빅테크 CAPEX 중 AI가 아닌 부분, 광고·검색 등 AI가 다른 사업을 키운 효과(공개치에 안 잡힘)는 반영하지 않았습니다. "
+                "공개치는 Microsoft(2026-03), Amazon(2026-06)의 AI 연환산 매출과 Anthropic 최근 분기 × 4이고 서로 겹칠 수 있으며 OpenAI·Google·Meta는 빠져 있어 하한입니다. 이 계산은 거품 여부의 판정이 아니라 '필요한 규모'를 숫자로 보는 용도입니다.")
+
+    with st.expander("감가상각 벽 — 이미 쓴 CAPEX가 앞으로 얼마나 비용으로 흘러들어오나(가정을 바꿔 보세요)"):
+        w1, w2, w3, w4 = st.columns(4)
+        g27 = w1.slider("2027 CAPEX 증가율(%)", 0, 80, 25, 5, key="dw_g27") / 100
+        g28 = w2.slider("2028(%)", -10, 40, 10, 5, key="dw_g28") / 100
+        g29 = w3.slider("2029(%)", -10, 40, 5, 5, key="dw_g29") / 100
+        rg = w4.slider("매출 증가율(연, %)", 5, 35, 19, 1, key="dw_rg") / 100
+        base_ = dep_wall.base_2026()
+        pa, pb = dep_wall.project(g27, g28, g29, base_), dep_wall.project(g27, g28, g29, base_, new_life=6)
+        revb = float(B.revenue_ttm) / 1e9 if "revenue_ttm" in B.index else float(B.capex_ttm / B.capex_rev) / 1e9
+        def _fmt(df, nm):
+            t = (df.loc[2025:2029, ["Microsoft", "Alphabet", "Amazon", "Meta", "합계"]] * 10).round(0).T
+            t.columns = [f"{y}{'(모형)' if y == 2025 else 'E'}" for y in t.columns]
+            t.insert(0, "방식", nm)
+            return t
+        st.dataframe(pd.concat([_fmt(pa, "과거 구조 유지"), _fmt(pb, "신규 투자 6년 상각")]), width="stretch")
+        ha, hb = dep_wall.margin_headwind(pa.loc[2025, "합계"], pa.loc[2029, "합계"], revb, rg), dep_wall.margin_headwind(pb.loc[2025, "합계"], pb.loc[2029, "합계"], revb, rg)
+        st.markdown(f"감가상각 합계(억 달러): 2025 모형 **{pa.loc[2025, '합계'] * 10:,.0f}** → 2029 **{pa.loc[2029, '합계'] * 10:,.0f}**(과거 구조) ~ **{pb.loc[2029, '합계'] * 10:,.0f}**(신규 투자 6년 상각). "
+                    f"매출이 연 {rg:.0%} 늘면 감가상각 ÷ 매출은 {ha['2025']:.1%} → **{ha['2029']:.1%}~{hb['2029']:.1%}**, 감가상각 외 비용이 매출에 비례한다면 영업이익률을 **{ha['change_pp']:.1f}~{hb['change_pp']:.1f}%p** 누릅니다(현재 4사 영업이익률 {float(B.op_margin):.1%}).")
+        fits = {dep_wall.NAMES[t]: dep_wall.fit(t) for t in dep_wall.CAPEX}
+        st.caption("과거 연간 자료에서 맞춘 평균 상각 연수: " + " · ".join(f"{k} {v[0]}년" for k, v in fits.items()) + ". 2025년 실제 합 1,275억(유형자산 감가상각 기준).")
+        ui.note("회사별로 2016~2025년 연간 CAPEX와 감가상각(SEC 10-K, 회계연도 기준)에서 평균 상각 연수를 맞춘 뒤(직선법), 그 구조로 CAPEX 경로에서 감가상각을 계산했습니다. 연수가 12~15년으로 길게 나오거나 격자 끝에 걸린 경우는 수명이 정확히 식별되지 않았다는 뜻입니다. 표본 밖 점검(2022년까지 맞춰 2023~25년 예측)의 평균 오차는 Meta 9%, Microsoft 16%, Amazon 21%였고 Amazon은 모형이 실제보다 높게 나왔습니다(회사가 서버 수명을 늘림). "
+                "'과거 구조 유지'는 건물·토지가 섞인 과거 평균 수명(12~15년)을 유지해 하한에 가깝고, '신규 투자 6년 상각'은 앞으로 투자가 서버 중심이라 수명이 짧아지는 경우를 가정한 상한에 가깝습니다. 실제는 그 사이이거나 회사가 수명을 다시 늘리면 아래로 갑니다. "
+                "MSFT는 6월 결산이라 달력과 반 년 어긋나고, MSFT·GOOGL은 무형자산 상각이 빠져 있어 총 감가상각(대시보드 분기표, 12개월 약 1,706억)보다 작습니다. 2026년 CAPEX는 공시된 3개 분기 합 + 마지막 분기를 한 번 더 더한 값이며 회사 가이던스와 정의가 다릅니다. "
+                "영업이익률 압박은 감가상각 외 비용이 매출에 비례한다는 단순 가정이고, AI 매출이 늘어나는 효과는 매출 증가율 슬라이더로만 반영됩니다. 예측이 아니라 '이 속도로 투자하면 비용이 얼마나 쌓이는가'를 보는 계산입니다.")
+
+
+    with st.expander("순환 구조 — 공시로 확인한 돈의 연결고리"):
+        st.caption("공급자·클라우드가 AI 기업에 투자하거나 지원하면, 그 돈이 다시 그 회사의 칩과 클라우드를 사는 데 쓰이는 구조입니다. 위법이라는 뜻이 아니라 "
+                   "매출 일부가 외부 고객이 아닌 공급자 자신의 자본에서 나올 수 있다는 점을 보는 항목입니다. 회사 공시 값만 옮겼고 판정은 하지 않습니다. 금액 단위는 억 달러입니다.")
+        ft = circular.facts()
+        st.dataframe(ft.drop(columns="출처").assign(출처=ft.출처), hide_index=True, width="stretch",
+                     column_config={"출처": st.column_config.LinkColumn("원문", display_text="열기")})
+        ui.note("NVIDIA 고객 지원성 약정(보증·네오클라우드·지분투자·클라우드 서비스)과 Anthropic 약정은 위 표 대신 수요의 질(F16)과 최종 수요 섹션에 있습니다. "
+                "OpenAI, 소프트뱅크, CoreWeave 대출자의 약정은 아직 추적하지 않습니다. Amazon의 평가이익은 실제 현금이 아니라 Anthropic 신규 투자 가격에 맞춘 장부상 이익이며, "
+                "Anthropic이 상장한 뒤 주가에 따라 달라집니다.")
+
+    with st.expander("AI 지표 구분력 점검 — 이후 6개월 반도체(SOXX) 수익률 (2026-12-17)"):
+        from src.ai import audit_grades
+        st.dataframe(pd.DataFrame([{"신호": a[0], "켜진 분기": a[1], "꺼진 분기": a[2], "SOXX 6개월 켜짐%": a[3], "꺼짐%": a[4], "차이%p": a[5], "90% 구간%p": a[6], "판정": a[7]}
+                                   for a in audit_grades.AI_AUDIT]), hide_index=True, width="stretch")
+        ui.note("빅테크 4사 분기 공시(공시일 다음 거래일부터)에서 신호를 만들고 이후 126거래일 SOXX 수익률을 켜짐/꺼짐으로 비교했습니다(2010년 이후 49개 분기 안팎). "
+                "90% 구간은 분기를 다시 뽑아(부트스트랩) 만든 차이의 구간으로, 0을 포함하면 우연과 구분되지 않습니다. 분기 단위라 독립 표본이 매우 적고 같은 과거로 만든 검정입니다. "
+                "점검 결과 AI 지표가 반도체 하락을 미리 알린다는 근거는 없었습니다. 이 지표들은 번 돈과 쓰는 돈의 상태를 보는 용도입니다.")
+
     _bea = load("results/ai_bea_computers.parquet")
     if _bea is not None and len(_bea):
         st.markdown("#### 미국 컴퓨터·서버 설비투자 — 정부 통계로 본 AI 하드웨어 투자")
@@ -515,8 +537,8 @@ if FULL:
                 fig.add_scatter(x=soas.bucket, y=soas.now, mode="markers+text", name="지금", marker=dict(size=13, color="#f59e0b"),
                                 text=[f"{v:,.0f} ({p:.0f}백분위)" for v, p in zip(soas.now, soas.pct)], textposition="middle right")
                 plot(fig, 300)
-            ui.note('<p class="note">Oracle은 BBB급, CoreWeave는 HY(BB~B)급에 가까운 조달 환경입니다. 지금 가장 도드라진 곳은 CCC 스프레드가 3년 내 최고라는 점이고, '
-                        'BBB는 중간 수준입니다(저신용 쪽만 긴장).</p>')
+            _hi = soas.sort_values("pct", ascending=False).iloc[0] if soas is not None and len(soas) else None
+            ui.note('<p class="note">Oracle은 BBB급, CoreWeave는 HY(BB~B)급에 가까운 조달 환경입니다.' + ("" if _hi is None else f" 지금 3년 범위에서 가장 높은 쪽은 {_hi.bucket}({_hi.pct:.0f}백분위)입니다.") + '</p>')
 
         shs = load("views/ai_safety_history.parquet")
         simp = load("views/ai_safety_impact.parquet")
@@ -552,9 +574,9 @@ if FULL:
             ib, io, ic = (simp.set_index("ticker").loc[t] for t in ("BIG4", "ORCL", "CRWV"))
             st.markdown("#### 이 금융 조건이 AI 수익성에 주는 영향")
             ui.explain(
-                f"- **빅테크 4사 (영향 작음)**: 빚이 2년 만에 크게 늘어 순현금에서 순부채로 넘어갔고 이자도 +{ib.interest_yoy*100:.0f}% 늘었지만, 이자는 영업이익의 {ib.int_ebit*100:.1f}%에 불과합니다. "
-                f"이익을 깎는 것보다 **투자 여력(FCF)과 재무 유연성이 줄어드는 쪽**의 영향이 큽니다. 지난 1년 CAPEX 중 외부 자금(순부채 증가)으로 댄 몫은 {ib.debt_funded*100:.0f}%로, 대부분 영업현금과 보유 현금으로 충당했습니다.\n"
-                f"- **Oracle (이익의 약 {io.int_ebit*100:.0f}%가 이자)**: 이자비용이 +{io.interest_yoy*100:.0f}% 늘었고(영업이익은 +{io.ebit_yoy*100:.0f}%), 이자보상은 {io.cov_1y:.1f}배 → {io['cov']:.1f}배로 보합입니다. 영업이익이 같이 늘어 버티고 있지만, "
+                f"- **빅테크 4사**: 이자비용은 1년 전보다 {ib.interest_yoy*100:+.0f}%이고 영업이익의 {ib.int_ebit*100:.1f}%입니다. "
+                f"지난 1년 CAPEX 중 외부 자금(순부채 증가)으로 댄 몫은 {ib.debt_funded*100:.0f}%입니다.\n"
+                f"- **Oracle (이익의 약 {io.int_ebit*100:.0f}%가 이자)**: 이자비용 {io.interest_yoy*100:+.0f}%, 영업이익 {io.ebit_yoy*100:+.0f}%, 이자보상은 {io.cov_1y:.1f}배 → {io['cov']:.1f}배입니다. "
                 f"지난 1년 CAPEX의 {io.debt_funded*100:.0f}%를 빚·리스로 조달했습니다. 현금 런웨이는 {io.runway:.1f}년으로 신규 조달에 계속 의존합니다.\n"
                 f"- **CoreWeave (이자가 이익을 모두 삼킴)**: 영업이익이 적자라 이자보상배율이 마이너스입니다. 이자는 +{ic.interest_yoy*100:.0f}% 늘었고(자산화된 이자 제외 보고치), 부채가 빠르게 늘어 순부채÷영업현금흐름은 개선됐지만({ic.nd_ocf_1y:.0f}배 → {ic.nd_ocf:.1f}배) 이는 영업현금흐름이 커진 덕입니다. "
                 f"런웨이 {ic.runway:.2f}년으로 조달 시장이 닫히면 가장 먼저 영향을 받습니다.\n"
@@ -585,7 +607,7 @@ if FULL:
                 st.markdown(ui.valuation_table(sval), unsafe_allow_html=True)
                 ui.note('<p class="note">시총 = 최근 종가 × 최근 희석 주식수. FCF 수익률이 마이너스면 잉여현금흐름이 적자라는 뜻입니다. '
                             '<b>CAPEX ÷ 시총</b>이 클수록 시총에 비해 투자 규모가 크다는 뜻으로, Oracle·CoreWeave에서 두드러집니다. '
-                            '주가가 52주 고점에서 크게 내려온 것(Oracle ' + f"{sval[sval.ticker=='ORCL'].dd52.iloc[0]*100:.0f}%, CoreWeave {sval[sval.ticker=='CRWV'].dd52.iloc[0]*100:.0f}%" + ')은 시장이 이 투자·차입 구조에 이미 의문을 반영했다는 신호입니다.</p>')
+                            '주가가 52주 고점에서 내려온 폭(Oracle ' + f"{sval[sval.ticker=='ORCL'].dd52.iloc[0]*100:.0f}%, CoreWeave {sval[sval.ticker=='CRWV'].dd52.iloc[0]*100:.0f}%" + ')만큼 시장이 이 투자·차입 구조를 낮게 평가하고 있을 수 있습니다.</p>')
         if sv is not None and len(sv):
             with st.expander("주가 기반 추정은 실제 발행 조건과 얼마나 맞나 (검증)"):
                 vv = sv.copy()

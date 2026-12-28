@@ -40,6 +40,38 @@ def styled(df, cols):
 
 
 NAME = {"kr": "한국 수급", "us": "미국 마감 후", "weekly": "주간 재계산", "filings": "실적 시즌 점검"}
+guide = load("results/ai_guide.json") or {}
+chg = guide.get("changes", {})
+ew = load("results/ai_early_warning.json") or {}
+fl = {f["id"]: f for f in (load("results/ai_flags.json") or {"flags": []})["flags"]}
+
+
+def _change_lines():
+    out = []
+    names = {x["id"]: x["name"] for x in ew.get("indicators", [])}
+    word = {"green": "초록", "yellow": "노랑", "red": "빨강", "na": "미입력"}
+    for c in chg.get("scenario_changes", []):
+        out.append(f"시나리오 {c['id']} {c['text']}: {'충족' if c['to'] else ('판정 불가' if c['to'] is None else '해제')}")
+    for c in chg.get("flag_changes", []):
+        out.append(f"{c['id']} {fl.get(c['id'], {}).get('title', '')}: {c['from']} → {c['to']}")
+    mname = {"rates": "실질금리", "credit": "신용", "liquidity": "유동성", "labor": "고용", "inflation": "물가"}
+    mword = {"adverse": "부담", "neutral": "중립", "supportive": "우호", "stale": "지연", "missing": "자료 부족"}
+    for c in chg.get("macro_changes", []):
+        out.append(f"매크로 {mname.get(c['name'], c['name'])}: {mword.get(c['from'], c['from'])} → {mword.get(c['to'], c['to'])}")
+    for c in chg.get("early_changes", []):
+        if c.get("kind") == "지표":
+            out.append(f"조기경보 {names.get(c['id'], c['id'])}: {word.get(c['from'], c['from'])} → {word.get(c['to'], c['to'])}")
+    m = chg.get("market", {})
+    if m.get("spx"):
+        out.append(f"S&P 500 {m['spx']['from']:,.0f} → {m['spx']['to']:,.0f} ({m['spx']['to'] / m['spx']['from'] - 1:+.1%})"
+                   + (f" · VIX {m['vix']['from']:.1f} → {m['vix']['to']:.1f}" if m.get("vix") else ""))
+    return out
+
+
+_ch = _change_lines()
+with st.expander(f"상태가 바뀐 지표 — {chg.get('base') or '-'} 이후 {len(_ch)}개"):
+    st.markdown("\n".join("- " + x for x in _ch) if _ch else "바뀐 항목이 없습니다.")
+
 st.header("1. 실행 일정")
 sd = pd.DataFrame([{"구분": NAME[s["mode"]], "하는 일": s["what"], "일정": s["when"], "다음 실행": s["next_kst"], "마지막 실행": s["last_kst"],
                     "결과": "—" if s["last_ok"] is None else ("성공" if s["last_ok"] else "실패"),
@@ -57,7 +89,19 @@ st.dataframe(styled(tb, ["상태"]), hide_index=True, width="stretch", height=41
 ui.note('<p class="note"><b>경과일</b>은 오늘과 데이터 최신일의 차이, <b>허용 경과일</b>은 정상으로 보는 한도입니다(주말·휴장·공표 지연 포함). '
             '한도를 넘으면 지연, 시리즈 오류가 많으면 오류로 표시합니다. 재무·클라우드·채권 공시는 분기·비정기라 경과일이 길어도 정상입니다.</p>')
 
-st.header("3. 최근 실행 이력")
+st.header("3. 손으로 넣어야 하는 자료")
+try:
+    from src.ai import events
+    from src.ai import numbers as ai_numbers
+    due = events.manual_due(ai_numbers.big4_cash().index[-1])
+    if len(due):
+        st.dataframe(due, hide_index=True, width="stretch")
+    else:
+        st.markdown("밀린 항목이 없습니다.")
+except Exception as e:
+    st.caption(f"수기 자료 점검을 만들지 못했습니다: {type(e).__name__}")
+
+st.header("4. 최근 실행 이력")
 hp = ui.DATA_DIR / "status_history.jsonl"
 if hp.exists():
     rows = [json.loads(x) for x in hp.read_text(encoding="utf-8").splitlines()[-20:]]

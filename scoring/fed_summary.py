@@ -52,6 +52,14 @@ def dir_credit(hy_vs_low_bp, sloos_large, fsi):
     return "인하 압박" if (hy_vs_low_bp >= 300 or sloos_large >= 20 or fsi > 1.0) else "인하 압박 없음"
 
 
+def dots_trend(ds) -> str:
+    """올해 회의들에서 정점 연도의 점도표가 어떻게 바뀌었나."""
+    t = ds["table"]
+    y = ds["peak_year"]
+    v = t.loc[t.index.year == t.index[-1].year, y].dropna() if y in t else []
+    return "" if len(v) < 2 else f" {t.index[-1].year}년 회의마다 {y}년 말 값: " + " → ".join(f"{x:.1f}" for x in v) + "%"
+
+
 def rows() -> list:
     out = []
     ds = fed_dots.summary()
@@ -61,7 +69,7 @@ def rows() -> list:
         nxt = ds["upper"].get(ds["years"][1]) if len(ds["years"]) > 1 else None
         d = dir_dots(now, ds["peak"], ds["upper"].get(ds["cut_year"]) if ds.get("cut_year") else nxt)
         txt = f"{ds['peak_year']}년 말 {ds['peak']:.2f}%에서 정점, " + (f"첫 인하 {ds['cut_year']}년" if ds["cut_year"] else "인하 아직 없음") + f", 장기 중립 {ds['lr_prev']:.1f}→{ds['last']['장기']:.1f}%"
-        out.append({"근거": "연준 점도표", "지금": txt, "가리키는 방향": d, "믿을 만한가": "연준 자신의 예상(약속 아님). 올해 매 회의 2027년 말 값을 +0.5%p씩 올렸음"})
+        out.append({"근거": "연준 점도표", "지금": txt, "가리키는 방향": d, "믿을 만한가": "연준 자신의 예상(약속 아님)." + dots_trend(ds)})
     mg = fedpath.market_gap()
     if mg:
         r = fedpath.MARKET_TABLE[mg[1]]
@@ -86,7 +94,7 @@ def rows() -> list:
         fsi = fedpath._fred("STLFSI4")
         d2 = dir_credit(hy_low, float(s1.iloc[-1]), float(fsi.iloc[-1]))
         out.append({"근거": "돈줄(신용·대출·금융스트레스)", "지금": f"하이일드 1년 최저 +{hy_low:.0f}bp, SLOOS 대기업 순긴축 {s1.iloc[-1]:.1f}%, 금융스트레스 {fsi.iloc[-1]:+.2f}", "가리키는 방향": d2,
-                    "믿을 만한가": "큰 위기 때만 켜지는 지표(구분력 '없음'~'단서')라 인하를 재촉하는 신호는 아직 없다는 뜻"})
+                    "믿을 만한가": "큰 위기 때만 켜지는 지표(구분력 '없음'~'단서')"})
     except Exception:
         pass
     if pc and "past_months" in pc:

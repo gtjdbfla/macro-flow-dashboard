@@ -10,6 +10,12 @@ from src.data import PARQUET
 
 BIG4 = ["MSFT", "GOOGL", "AMZN", "META"]
 
+# 태그가 없어 10-Q 본문에서 손으로 옮긴 장부 밖 약정(억 달러, 달력 분기). 새 10-Q가 나오면 추가한다. 회사마다 범위가 달라 합치지 않는다.
+MSFT_LEASES = {"2025Q4": 1551, "2026Q1": 1966, "2026Q2": 3291, "2026Q3": 3646}  # 미개시 리스(주로 데이터센터). 2026Q2는 2차 출처
+GOOGL_PURCHASE = {"2026Q1": 2327, "2026Q2": 7070, "2026Q3": 8021}  # SEC XBRL LongTermPurchaseCommitmentAmount. 총 구매 약정(2026Q3 9,244억) 중 다년 계약분
+# Amazon 약정표에서 재무상태표 밖 항목: (미개시 리스, 무조건 구매 의무, 유형자산 구매). 유형자산은 2026Q3부터 따로 나왔고 그 전에는 구매 의무에 포함
+AMZN_COMMIT = {"2025Q3": (750.21, 729.33, 0), "2026Q2": (1372.14, 1300.65, 0), "2026Q3": (1649.22, 947.59, 1596.40)}
+
 
 def _cal_q(end):
     mid = pd.Timestamp(end) - pd.Timedelta(days=45)
@@ -49,6 +55,8 @@ def quarterly(n=6, d=None) -> pd.DataFrame:
         u = _q(d, t, "unrec_oblig", months=mo)
         if len(u):
             rows[f"  {nm} 미기록 약정(공시 태그)"] = cont(u) / 1e8
+    for nm, x in (("Alphabet 다년 구매 약정(수기)", GOOGL_PURCHASE), ("Microsoft 미개시 리스(수기)", MSFT_LEASES), ("Amazon 미개시 리스·구매 약정(수기)", {k: sum(v) for k, v in AMZN_COMMIT.items()})):
+        rows[f"  {nm}"] = cont(pd.Series(list(x.values()), index=[pd.Period(k, freq="Q") for k in x], dtype=float))
     rows["빅테크 4사 영업현금흐름"] = ocf / 1e8
     rows["빅테크 4사 잉여현금흐름"] = (ocf - big4) / 1e8
     da = cont(pd.concat([_q(d, t, "da") for t in BIG4], axis=1).dropna().sum(axis=1))
@@ -79,6 +87,21 @@ def quarterly(n=6, d=None) -> pd.DataFrame:
     t = t[cols]
     t.columns = [str(c) for c in cols]
     return t
+
+
+def big4_cash(d=None) -> pd.DataFrame:
+    """빅테크 4사 분기 영업현금흐름·CAPEX·잉여현금흐름 합(억 달러). 네 회사가 모두 있는 분기만."""
+    d = M.load() if d is None else d
+    s = {m: pd.concat([_q(d, t, m) for t in BIG4], axis=1).dropna().sum(axis=1) / 1e8 for m in ("ocf", "capex")}
+    t = pd.DataFrame(s).dropna().sort_index()
+    return t.assign(fcf=t.ocf - t.capex)
+
+
+def big4_negative(d=None) -> int:
+    """가장 최근 공통 분기에 잉여현금흐름이 적자인 빅테크 수."""
+    d = M.load() if d is None else d
+    f = pd.concat([_q(d, t, "ocf") - _q(d, t, "capex") for t in BIG4], axis=1).dropna()
+    return int((f.iloc[-1] < 0).sum())
 
 
 def annual(d=None) -> pd.DataFrame:

@@ -123,13 +123,13 @@ def manual_dates():
         if ds and (TODAY - pd.Timestamp(ds[-1])).days > 7:
             out.append(("수기", "CoreWeave 신용 스트레스(CRWV_STRESS)", f"{ds[-1]}({(TODAY - pd.Timestamp(ds[-1])).days}일)",
                         "새 보도를 검색해 원문 숫자를 직접 확인한 경우에만 행 추가"))
-    core = (ROOT / "views/core.py").read_text(encoding="utf-8")
+    core = (ROOT / "src/ai/events.py").read_text(encoding="utf-8")
     m = re.search(r"EVENTS\s*=\s*\((.*?)\n\)", core, re.S)
     if m:
         for d in re.findall(r'\("(\d{4}-\d{2}(?:-\d{2})?)', m.group(1)):
             day = pd.Timestamp(d + "-28") if len(d) == 7 else pd.Timestamp(d)
             if day < TODAY:
-                out.append(("수기", "핵심 현황 일정(views/core.py EVENTS)", d, "지난 일정. 결과를 확인하고 목록에서 빼거나 다음 일정으로 교체"))
+                out.append(("수기", "일정(src/ai/events.py EVENTS)", d, "지난 일정. 결과를 확인하고 목록에서 빼거나 다음 일정으로 교체"))
     return out
 
 
