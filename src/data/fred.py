@@ -47,8 +47,11 @@ def collect(daily_ids, vintage_ids) -> dict:
     out = {}
     for s in daily_ids:
         try:
-            df = daily(s)
-            df.to_parquet(PARQUET / f"fred_{s}.parquet")
+            df, f = daily(s), PARQUET / f"fred_{s}.parquet"
+            if s.startswith("BAML") and f.exists():  # ICE BofA는 최근 3년치만 준다. 창 밖으로 밀려난 옛 값은 저장해 둔 것을 지킨다
+                old = pd.read_parquet(f)
+                df = pd.concat([old[old.index < df.index.min()], df])
+            df.to_parquet(f)
             out[s] = {"start": str(df.index[0].date()), "end": str(df.index[-1].date()), "n": len(df)}
         except Exception as e:
             out[s] = {"error": str(e)[:200]}

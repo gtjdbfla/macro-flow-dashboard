@@ -111,7 +111,7 @@ with st.expander("연준 점도표 — 연준이 직접 말하는 경로"):
         plot(fig, 300, key="macro_dots")
         tb_ = _fd["table"].copy()
         tb_.index = [f"{d:%Y-%m-%d}" for d in tb_.index]
-        keep = [c for c in tb_.columns if c == "장기" or (isinstance(c, int) and c >= 2026)]
+        keep = [c for c in sorted((x for x in tb_.columns if x != "장기")) + ["장기"] if c == "장기" or (isinstance(c, int) and c >= 2026)]
         tb_ = tb_[keep].loc[[i for i in tb_.index if i >= "2026-01-01"]].rename(columns=lambda c: f"{c} 말" if isinstance(c, int) else "장기 중립")
         st.dataframe(tb_.round(2).reset_index().rename(columns={"index": "FOMC 회의"}), hide_index=True, width="stretch")
         msg = (f"점도표(상단 기준 +0.125%p 보정)는 **{_fd['peak_year']}년 말 {_fd['peak']:.2f}%에서 정점**, "
@@ -160,7 +160,7 @@ with st.expander("테일러 규칙 — 물가와 고용 기준으로 금리는 �
                     f"(실업률 {_ti['u']:.1f}%, 자연실업률 {_ti['ustar']:.2f}%). 절사평균 PCE({_ti['pi_trim']:.2f}%)로 바꾸면 {trim_['규칙 금리(%)'].min():.1f}~{trim_['규칙 금리(%)'].max():.1f}%로 격차가 {trim_['격차(%p)'].min():+.1f}~{trim_['격차(%p)'].max():+.1f}%p입니다. "
                     "**규칙이 '더 올려야 한다'고 하는지는 어떤 물가를 쓰느냐에 달려 있습니다.**")
         bt_ = taylor.BACKTEST["hike_gap1"]
-        st.markdown(f"과거(1999~2026) 규칙(근원 PCE, r*=1.0)이 실제보다 +1%p 이상 높았던 날({bt_['on_pct']}%, 독립 {bt_['blocks']}번) 뒤 6개월 안에 **인상 {bt_['hike_on']}%**(그 외 {bt_['hike_off']}%, 배율 {bt_['lift']:.1f}), +2%p 이상이면 {bt_['hike_on_gap2']}%였습니다. "
+        st.markdown(f"과거(2000-08~2026) 규칙(근원 PCE, r*=1.0)이 실제보다 +1%p 이상 높았던 날({bt_['on_pct']}%, 독립 {bt_['blocks']}번) 뒤 6개월 안에 **인상 {bt_['hike_on']}%**(그 외 {bt_['hike_off']}%, 배율 {bt_['lift']:.1f}), +2%p 이상이면 {bt_['hike_on_gap2']}%였습니다. "
                     f"반대로 규칙이 실제보다 1%p 낮았을 때는 인상 {taylor.BACKTEST['easy_gap-1']['hike_on']}%(그 외 {taylor.BACKTEST['easy_gap-1']['hike_off']}%)였지만 인하 확률은 {taylor.BACKTEST['easy_gap-1']['cut_on']}%로 평소(25%)와 비슷해 **인상 쪽 방향만 맞았고 인하는 예측하지 못했습니다.**")
         th_ = taylor.history()
         fig = go.Figure()
@@ -169,7 +169,7 @@ with st.expander("테일러 규칙 — 물가와 고용 기준으로 금리는 �
         fig.add_scatter(x=th_.index, y=th_.balanced, name="균형 접근", mode="lines", line=dict(color="#e08a1e", dash="dot"))
         plot(fig, 290, key="macro_taylor")
         ui.note("규칙 금리 = r* + π + 0.5(π − 2) − w(실업률 − 자연실업률), w=1(테일러), 2(균형 접근). π는 근원 PCE 전년비 또는 절사평균 PCE, 자연실업률은 CBO. r*는 가정값(1.0%, 장기 점도표 − 2)입니다. 차트는 최신 개정치로 계산해 발표 당시 값과 조금 다릅니다. "
-                "과거 점검의 독립 사건은 5번뿐이고 2010년대 제로금리 시기가 많이 섞여 있어(그때는 규칙이 올리라고 했지만 연준은 몇 년 늦게 올렸습니다) 시점을 맞힌 것은 아닙니다. 1999~2009년에는 켜진 날이 101일뿐이고 인상이 없었습니다. 규칙은 연준이 따르는 공식이 아니라 하나의 기준선입니다.")
+                "과거 점검의 독립 사건은 5번뿐이고 2010년대 제로금리 시기가 많이 섞여 있어(그때는 규칙이 올리라고 했지만 연준은 몇 년 늦게 올렸습니다) 시점을 맞힌 것은 아닙니다. 2000~2009년에는 켜진 날이 101일뿐이고 인상이 없었습니다. 물가와 실업률은 발표 당시 값이지만 자연실업률은 2011년 전의 당시 값이 없어 나중에 추정한 값을 썼습니다. 규칙은 연준이 따르는 공식이 아니라 하나의 기준선입니다.")
 
 with st.expander("물가 — CPI·PPI, 주거·서비스·상품"):
     PR = (("근원 CPI", "CPILFESL"), ("CPI 전체", "CPIAUCSL"), ("근원 PCE", "PCEPILFE"), ("근원 PPI(식품·에너지 제외)", "PPIFES"), ("PPI 전체", "PPIFIS"))

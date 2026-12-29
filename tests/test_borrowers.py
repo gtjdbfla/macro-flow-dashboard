@@ -33,3 +33,14 @@ def test_negative_ocf_has_no_ratio_and_runway_is_finite():
 def test_double_counted_current_debt_is_not_added():
     v = pd.DataFrame({"debt_nc": [9.58e8], "debt_c": [9.58e8]}, index=[pd.Timestamp("2026-09-30")])
     assert B._debt(v) == 9.58e8
+
+
+def test_ttm_needs_four_consecutive_quarters():
+    import numpy as np
+    import pandas as pd
+
+    from src.ai.borrowers import _ttm
+    q = pd.to_datetime(["2025-08-31", "2025-11-30", "2026-02-28", "2026-05-31", "2026-08-31"])
+    v = pd.DataFrame({"revenue": [1, 2, 3, np.nan, 5.0], "capex": [1, 2, 3, 4, 5.0]}, index=q)
+    assert np.isnan(_ttm(v, "revenue", q[-1])) and _ttm(v, "capex", q[-1]) == 14
+    assert np.isnan(_ttm(v, "없음", q[-1]))

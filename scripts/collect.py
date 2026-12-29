@@ -18,7 +18,7 @@ if not only or "yahoo" in only:
 if "yahoo_ai" in only:
     cov["yahoo_ai"] = {"updated": now, "series": yahoo.collect(HOLDINGS_PX + EW_PX)}
 if "yahoo_kr" in only:
-    cov["yahoo_kr"] = {"updated": now, "series": yahoo.collect(["^KS11"])}
+    cov["yahoo_kr"] = {"updated": now, "series": yahoo.collect(["^KS11", "^KQ11"])}
 if not only or "cftc" in only:
     try:
         cov["cftc"] = {"updated": now, "series": cftc.collect(CFTC)}

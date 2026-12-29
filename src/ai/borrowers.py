@@ -14,6 +14,13 @@ def _last(v, m):
     return s.iloc[-1] if len(s) else np.nan
 
 
+def _ttm(v, m, end):
+    """기준 분기로 끝나는 연속 4개 분기의 합. 분기가 비면 더 옛날 분기를 끌어와 더하지 않고 빈 값으로 둔다."""
+    s = v[m].dropna().loc[:end].tail(4) if m in v else pd.Series(dtype=float)
+    ok = len(s) == 4 and s.index[-1] == end and (s.index[-1] - s.index[0]).days <= 290
+    return s.sum() if ok else np.nan
+
+
 def _debt(v, end=None):
     """차입금: 장기차입금(비유동)을 기본으로, 유동 차입금이 따로 있으면 더한다. 태그가 겹치는 경우(유동=비유동)는 한 번만 센다."""
     x = v.loc[:end] if end is not None else v
@@ -36,14 +43,13 @@ def table(d=None, prices=None) -> pd.DataFrame:
         if v.empty:
             continue
         end = v["capex"].dropna().index.max() if "capex" in v else v.index.max()
-        ttm = lambda m: v[m].dropna().loc[:end].tail(4).sum() if m in v and v[m].dropna().loc[:end].size >= 4 else np.nan  # noqa: E731
-        capex, ocf, rev = ttm("capex"), ttm("ocf"), ttm("revenue")
+        capex, ocf, rev = _ttm(v, "capex", end), _ttm(v, "ocf", end), _ttm(v, "revenue", end)
         debt = _debt(v, end)
         prev_end = v.index[v.index <= end - pd.Timedelta(days=350)].max() if (v.index <= end - pd.Timedelta(days=350)).any() else None
         debt_1y = _debt(v, prev_end) if prev_end is not None else np.nan
         cash = _last(v.loc[:end], "cash")
         need = capex - ocf                                     # 12개월 동안 영업현금흐름으로 못 덮은 투자액
-        runway = cash / need if need > 0 else np.inf
+        runway = np.nan if np.isnan(need) else (cash / need if need > 0 else np.inf)
         dd = np.nan
         if prices is not None and t in prices:
             p = prices[t].dropna()

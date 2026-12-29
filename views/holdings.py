@@ -66,6 +66,7 @@ if hp is not None:
                 st.dataframe(R.corr().round(2), width="stretch")
                 hy_s = _fred("BAMLH0A0HYM2")
                 if len(hy_s):
+                    hy_s = hy_s[hy_s.index > hy_s.index[-1] - pd.DateOffset(years=3)]
                     st.markdown("**신용 스프레드가 움직일 때**(20거래일 수익률 평균, 지난 3년)")
                     st.dataframe(portfolio.stress_20d(lambda t: load_parquet_dir(f"px_{t}.parquet"), hy_s), hide_index=True, width="stretch")
                 st.caption(f"공통 구간 {r['span'][0]:%Y-%m-%d}~{r['span'][1]:%Y-%m-%d}({r['span'][2]}거래일, 가장 늦게 상장한 KODEX 미국AI광통신 기준)로 짧아서 최대 낙폭·최악의 날은 대략적인 값입니다. "

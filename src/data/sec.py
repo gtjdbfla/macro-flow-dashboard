@@ -9,7 +9,7 @@ import time
 import pandas as pd
 import requests
 
-from . import PARQUET
+from . import LEASE_REVENUE, PARQUET, prefer_total
 
 UA = {"User-Agent": "macro-flow-dashboard research gtjdbfla@gmail.com"}
 CIKS = {"MSFT": "0000789019", "GOOGL": "0001652044", "AMZN": "0001018724", "META": "0001326801",
@@ -120,7 +120,9 @@ def fetch_company(ticker: str) -> pd.DataFrame:
             for end, (v, filed) in _quarterize(_facts(cf, tag)).items():
                 if end not in got:
                     got[end] = (v, filed, tag)
-        rows += [{"ticker": ticker, "metric": metric, "end": e, "value": v, "filed": f, "tag": t}
+        if metric == "revenue" and ticker in LEASE_REVENUE:
+            got = prefer_total(got, {e: (*x, "Revenues") for e, x in _quarterize(_facts(cf, "Revenues")).items()})
+        rows +=[{"ticker": ticker, "metric": metric, "end": e, "value": v, "filed": f, "tag": t}
                  for e, (v, f, t) in got.items()]
     for metric, tags in INSTANT_TAGS.items():
         got = {}

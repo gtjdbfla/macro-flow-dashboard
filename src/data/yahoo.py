@@ -4,7 +4,7 @@ import time
 import pandas as pd
 import requests
 
-from . import PARQUET
+from . import PARQUET, keep_known
 
 UA = {"User-Agent": "Mozilla/5.0"}
 
@@ -42,8 +42,9 @@ def collect(symbols) -> dict:
     out = {}
     for s in symbols:
         try:
-            df = fetch(s)
-            df.to_parquet(PARQUET / _fname(s))
+            df, f = fetch(s), PARQUET / _fname(s)
+            df = keep_known(df, pd.read_parquet(f) if f.exists() else None)
+            df.to_parquet(f)
             out[s] = {"start": str(df.index[0].date()), "end": str(df.index[-1].date()), "n": len(df)}
         except Exception as e:
             out[s] = {"error": str(e)[:200]}

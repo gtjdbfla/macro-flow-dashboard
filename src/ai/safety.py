@@ -413,6 +413,7 @@ def oas_now() -> pd.DataFrame:
         if not f.exists():
             continue
         s = pd.read_parquet(f).iloc[:, 0].dropna()
+        s = s[s.index > s.index[-1] - pd.DateOffset(years=3)]  # 저장 이력이 3년보다 길어져도 '최근 3년 범위'를 지킨다
         rows.append({"bucket": nm, "now": float(s.iloc[-1]) * 100, "asof": str(s.index[-1].date()), "chg_3m": float(s.iloc[-1] - s.iloc[-64]) * 100 if len(s) > 64 else np.nan,
                      "pct": float((s <= s.iloc[-1]).mean() * 100), "min3y": float(s.min()) * 100, "max3y": float(s.max()) * 100})
     return pd.DataFrame(rows)
@@ -443,7 +444,7 @@ def flags(lt: pd.DataFrame, mh: pd.DataFrame, ro: pd.DataFrame, rc: pd.DataFrame
         if pct:
             worst = max(p for _, p in pct.values())
             lvl = "주의" if worst >= 80 else ("중립" if worst >= 50 else "정상")
-            out.append({"id": "F13", "level": lvl, "title": "주가 기반 신용 스트레스(Merton, CDS 대용)", "values": {t: {"bp": s, "pctile": p} for t, (s, p) in pct.items()}, "text": ", ".join(f"{NAMES[t]} {s:.0f}bp(자기 이력 {p:.0f}백분위)" for t, (s, p) in pct.items()) + " — CDS 시세가 아니라 주가·변동성·부채로 계산한 추정이며 수준보다 변화 방향을 봅니다."})
+            out.append({"id": "F13", "level": lvl, "title": "주가 기반 신용 스트레스(Merton, CDS 대용)", "values": {t: {"bp": s, "pctile": p} for t, (s, p) in pct.items()}, "text": ", ".join(f"{NAMES[t]} {s:.0f}bp(자기 이력 {p:.0f}백분위)" for t, (s, p) in pct.items()) + " — CDS 시세가 아니라 주가·변동성·부채로 계산한 추정이며 수준보다 변화 방향을 봅니다." + f" 월말마다 계산합니다(기준 {pd.Timestamp(mh.date.max()):%Y-%m-%d})."})
     # F14 증분 ROIC: Big4 합산은 맥락, 판정은 차입 의존 기업(Oracle·CoreWeave) 기준
     if rc is not None and len(rc):
         r = rc.set_index("ticker")

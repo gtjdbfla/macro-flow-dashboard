@@ -1,4 +1,4 @@
-"""AI 수익성: 투자 → 클라우드 수요 → 이익·현금 → 조달, 4단계 체인으로 본다."""
+"""AI 수익성: 핵심 지표 6개(src/ai/keys.py)를 먼저 보이고 나머지는 '더 보기'에 둔다."""
 import json
 
 import numpy as np
@@ -64,13 +64,13 @@ c1, c2 = st.columns(2, gap="large")
 b4l = hist[hist.ticker == "BIG4"].sort_values("period_end")
 b4l = b4l[b4l.period_end >= "2018-01-01"]
 with c1:
-    st.markdown("**번 돈보다 쓰는 돈이 빨라진다** (Big4 12개월 합, 억 달러)")
+    st.markdown("**번 돈과 쓰는 돈** (Big4 12개월 합, 억 달러)")
     fig = go.Figure()
     fig.add_scatter(x=b4l.period_end, y=b4l.ocf_ttm / 1e8, name="영업현금흐름", mode="lines", line=dict(color="#22a55a", width=2.6))
     fig.add_scatter(x=b4l.period_end, y=b4l.capex_ttm / 1e8, name="CAPEX", mode="lines", line=dict(color="#f97316", width=2.6),
                     fill="tonexty", fillcolor="rgba(238,85,85,0.18)")
     plot(fig, 280)
-    ui.note("두 선 사이 붉은 영역이 CAPEX가 영업현금흐름을 넘는 구간(잉여현금흐름 적자)입니다. 아직 CAPEX가 아래에 있으면 번 돈 안에서 투자하고 있다는 뜻입니다.")
+    ui.note("두 선 사이 간격이 투자하고 남는 현금(잉여현금흐름)입니다. 간격이 좁을수록 여유가 줄고, CAPEX 선이 위로 올라가면 번 돈보다 많이 투자한다는 뜻입니다.")
 with c2:
     st.markdown("**영업이익 증가액 ÷ 1년 전 CAPEX** (Big4, 회사 전체)")
     fig = go.Figure()
@@ -146,14 +146,14 @@ if FULL:
         _bfmt = _bt.copy()
         for c_ in ("12개월 매출", "12개월 CAPEX", "12개월 영업현금흐름", "차입금", "현금", "부족액(CAPEX−영업현금흐름)"):
             _bfmt[c_] = _bt[c_].map(lambda v: "-" if pd.isna(v) else f"{v:,.0f}")
-        _bfmt["CAPEX ÷ 영업현금흐름"] = _bt["CAPEX ÷ 영업현금흐름"].map(lambda v: "영업적자" if pd.isna(v) else f"{v:.1f}배")
+        _bfmt["CAPEX ÷ 영업현금흐름"] = _bt["CAPEX ÷ 영업현금흐름"].map(lambda v: "영업현금 적자" if pd.isna(v) else f"{v:.1f}배")
         _bfmt["차입금 1년 전 대비 %"] = _bt["차입금 1년 전 대비 %"].map(lambda v: "-" if pd.isna(v) else f"{v:+.0f}%")
-        _bfmt["현금으로 버티는 기간(년)"] = _bt["현금으로 버티는 기간(년)"].map(lambda v: "여유" if np.isinf(v) else f"{v:.1f}년")
+        _bfmt["현금으로 버티는 기간(년)"] = _bt["현금으로 버티는 기간(년)"].map(lambda v: "-" if pd.isna(v) else ("여유" if np.isinf(v) else f"{v:.1f}년"))
         _bfmt["52주 고점 대비 %"] = _bt["52주 고점 대비 %"].map(lambda v: "-" if pd.isna(v) else f"{v:+.0f}%")
         st.dataframe(_bfmt, hide_index=True, width="stretch")
         ui.note("'현금으로 버티는 기간'은 현금 ÷ (12개월 CAPEX − 영업현금흐름)로, 신규 조달 없이 지금 속도의 부족액을 메울 수 있는 기간입니다(리스 부채·미사용 한도·계약 자금·12개월 내 만기는 반영하지 않아 단순합니다). "
                 "IREN·Applied Digital·TeraWulf·Cipher는 암호화폐 채굴·호스팅에서 AI 임대로 전환한 회사로 Oracle·CoreWeave와 규모·사업이 다릅니다. "
-                "선정 기준(2026-12-25 사전 등록)과 제외한 회사(Nebius는 10-Q가 없어 자동 수집 불가, Core Scientific은 CAPEX 기준 미달 등)는 docs/AI_PROFITABILITY.md에 있습니다. "
+                "12개월 매출은 연속 4개 분기가 모두 공시된 회사만 표시하고, 빠진 분기가 있으면 '-'로 둡니다. 선정 기준(2026-12-25 사전 등록)과 제외한 회사(Nebius는 10-Q가 없어 자동 수집 불가, Core Scientific은 CAPEX 기준 미달 등)는 docs/AI_PROFITABILITY.md에 있습니다. "
                 "회계 분기가 달라 기준 분기를 함께 적었습니다(Applied Digital은 8월 결산).")
 
     with st.expander("주가에 이미 반영된 것 — AI 수익성 우려를 가격이 얼마나 담았나"):
@@ -275,10 +275,10 @@ if FULL:
             "**과거 — 투자와 수익이 어떻게 변해 왔나**\n"
             "- Microsoft·Alphabet·Amazon·Meta(Big4)와 Oracle·CoreWeave의 **분기 CAPEX·영업현금흐름·매출·영업이익**(SEC 공시 원문, **공시된 날 이후에만** 사용, 정정 전 최초 값), 2008년~.\n"
             "- 클라우드 3사(AWS·Google Cloud·Microsoft)의 **부문 매출·영업이익**(실적 발표문 표를 읽음).\n\n"
-            "**현재 — 지금 상태는 어떤가 (4단계 체인)**\n"
+            "**현재 — 지금 상태는 어떤가**\n"
             "- ① 투자: 12개월 CAPEX와 증가율 · ② 수요: 클라우드 매출·마진, **수주잔고(RPO)**, NVIDIA 매출, 대만 AI 공급망 월매출 · "
             "③ 이익·현금: 영업이익·FCF, CAPEX 1달러당 이익 증가 · ④ 조달: CAPEX/영업현금흐름, 빅테크 신규 채권 **가산금리**, CoreWeave 쿠폰.\n"
-            "- 위 지표를 **사전에 고정한 규칙의 신호 14개**(경고·주의·긍정·강함)로 판정합니다. 종합 점수는 가중치를 검증할 표본이 없어 만들지 않았습니다.\n"
+            "- 위 지표를 **사전에 고정한 규칙의 신호 18개**(경고·주의·긍정·강함)로 판정합니다. 종합 점수는 가중치를 검증할 표본이 없어 만들지 않았습니다.\n"
             "- **안전성(빚 감당 능력)**: 순부채, 이자보상배율, 12개월 유동성 런웨이, 원금 상환 일정, 계약잔고(RPO) ÷ 부채, 증분 ROIC, 주가 기반 신용 스트레스(Merton), 신용등급대별 시장 스프레드, 밸류에이션.\n\n"
             "**알 수 없는 것**: 재무는 **회사 전체 기준**이라 AI만의 수치가 아니고(신뢰 등급 C), CAPEX의 **구성**(서버·건물·칩)은 공시에 없습니다. "
             "**CDS 시세와 유통시장 채권 수익률은 무료 데이터가 없어** 위 안전성 지표들로 대신합니다. HBM 가격도 없습니다.\n\n"
@@ -488,7 +488,7 @@ if FULL:
             cs = pd.DataFrame(end_demand.CRWV_STRESS, columns=["일자", "수치", "내용", "출처"])
             st.dataframe(cs, hide_index=True, width="stretch", column_config={"출처": st.column_config.LinkColumn(display_text="보기")})
             ui.note("F10은 신규 발행 쿠폰(9.625%)만 봐서 유통시장에서의 스트레스를 반영하지 못합니다. 아래 수치는 CNBC가 Deutsche Bank를 인용해 보도한 값을 "
-                    "원문에서 확인해 옮겼으며, 매일 점검 루틴이 새 보도를 확인해 갱신합니다. 같은 보도에 따르면 NVIDIA CDS 약 139bp, Oracle 약 298bp입니다.")
+                    "원문에서 확인해 옮겼으며, 자동으로 갱신되지 않고 숫자가 확인되는 새 보도가 있을 때만 추가합니다. 2026-11-06 보도에 따르면 NVIDIA CDS 약 139bp, Oracle 약 298bp입니다.")
     # ── 더 보기 (원본 400~412행)
 
     sc_ = load("results/ai_scorecard.json")
@@ -627,10 +627,10 @@ if FULL:
         _e = pd.Timestamp(P.loc["capex"].last_q_end)
         st.markdown(badge("최근 증가율 지속 가정", "info") + badge("단서", "warn") + f"**Big4 다음 12개월 ({(_e + pd.offsets.MonthBegin(1)):%Y-%m} ~ {(_e + pd.DateOffset(months=12)):%Y-%m})**", unsafe_allow_html=True)
         fc = P.loc["fcf"]
-        ui.explain(f'<p class="lede">지금 증가율이 그대로 이어지면 다음 12개월에 Big4는 <b>CAPEX {P.loc["capex"].proj/1e8:,.0f}억 달러(+{P.loc["capex"].growth*100:.0f}%)</b>, '
-                    f'매출 {P.loc["revenue"].proj/1e8:,.0f}억(+{P.loc["revenue"].growth*100:.0f}%), 영업현금흐름 {P.loc["ocf"].proj/1e8:,.0f}억(+{P.loc["ocf"].growth*100:.0f}%)입니다. '
+        ui.explain(f'<p class="lede">지금 증가율이 그대로 이어지면 다음 12개월에 Big4는 <b>CAPEX {P.loc["capex"].proj/1e8:,.0f}억 달러({P.loc["capex"].growth*100:+.0f}%)</b>, '
+                    f'매출 {P.loc["revenue"].proj/1e8:,.0f}억({P.loc["revenue"].growth*100:+.0f}%), 영업현금흐름 {P.loc["ocf"].proj/1e8:,.0f}억({P.loc["ocf"].growth*100:+.0f}%)입니다. '
                     f'그러면 <b>잉여현금흐름은 {fc.now_ttm/1e8:,.0f}억 → 약 {fc.proj/1e8:,.0f}억 달러</b>(범위 {fc.lo/1e8:,.0f} ~ {fc.hi/1e8:,.0f})로 계산됩니다. '
-                    f'가장 최근 분기({_e:%Y-%m})만 보면 이미 영업현금흐름 {P.loc["ocf"].last_q/1e8:,.0f}억 − CAPEX {P.loc["capex"].last_q/1e8:,.0f}억 = 약 {fc.last_q/1e8:,.0f}억 달러입니다.</p>', "ⓘ 전망 해설")
+                    f'가장 최근 분기({_e:%Y-%m})만 보면 이미 영업현금흐름 {P.loc["ocf"].last_q/1e8:,.0f}억 − CAPEX {P.loc["capex"].last_q/1e8:,.0f}억 = 약 {fc.last_q/1e8:,.0f}억 달러입니다. <b>이 계산은 전망이 아니라 최근 속도를 그대로 늘린 값입니다.</b> 증권가의 2027년 CAPEX 증가율 추정은 {" · ".join(f"{x[3]:+d}%({x[0]})" for x in capex_guide.STREET)}로 이보다 훨씬 낮습니다.</p>', "ⓘ 전망 해설")
         f1, f2 = st.columns([1.25, 1], gap="large")
         with f1:
             st.markdown(ui.forecast_table(fp), unsafe_allow_html=True)
@@ -740,7 +740,7 @@ if FULL:
             fig.update_xaxes(range=[0, max(130, lm.yoy.max() * 1.15)])
             plot(fig, 300, legend=False)
             ui.note(f'<p class="note">{lm.month.max().strftime("%Y-%m")}월 기준. 하이퍼스케일러 투자가 공급사 매출로 가는 속도를 분기 공시보다 1~2개월 먼저 보여줍니다. '
-                        f'이력은 수집을 시작한 시점부터 쌓입니다. 다음 확인: 매월 10일경, 분기 공시는 10월 말.</p>')
+                        f'이력은 수집을 시작한 시점부터 쌓입니다. 다음 확인: 매월 10일경, 분기 공시는 1·4·7·10월 말.</p>')
 
     gpu_p = load("results/ai_gpu_rental.parquet")
     gpu_l = load("results/ai_gpu_latest.parquet")
