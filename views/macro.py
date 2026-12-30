@@ -40,7 +40,9 @@ try:
     _cn = fed_summary.counts(_fr)
     st.markdown("#### 연준 방향 한눈에 — 근거별로 어디를 가리키나")
     st.markdown(f"인상·동결 쪽 **{_cn[fed_summary.INC] + _cn[fed_summary.HOLD]}개**, 인하 쪽 **{_cn[fed_summary.CUT]}개**, 그 밖(중립·엇갈림·위치) {_cn['그 밖']}개. 합산 점수는 만들지 않았습니다.")
-    st.dataframe(pd.DataFrame(_fr), hide_index=True, width="stretch")
+    _dk = {fed_summary.INC: "bad", fed_summary.HOLD: "warn", fed_summary.CUT: "good", "인하 압박": "good"}
+    st.markdown(ui.key_table(["근거", "지금", "가리키는 방향", "믿을 만한가"],
+                             [(r_["근거"], r_["지금"], ui.badge(r_["가리키는 방향"], _dk.get(r_["가리키는 방향"], "mid")), r_["믿을 만한가"]) for r_ in _fr]), unsafe_allow_html=True)
     ui.note("같은 숫자를 근거별 한 줄로 모았습니다. 방향 판정 규칙은 화면에 올리기 전에 docs/AI_PROFITABILITY.md(2026-12-26)에 정했고, 오른쪽 열에 각 근거가 과거에 얼마나 믿을 만했는지(독립 표본 수, 예측 못한 부분)를 적었습니다. "
             "세부 내용은 아래 섹션(사이클, 점도표, 테일러 규칙, 물가 세부)에 있습니다. 인상 쪽 근거가 여러 개 모여 있어도 연준이 언제 어떻게 움직일지를 맞히는 것은 아닙니다.")
 except Exception as e:

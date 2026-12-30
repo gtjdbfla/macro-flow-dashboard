@@ -3,6 +3,7 @@
 
 레이아웃 원칙(PC 우선): 본문 16px · 한 줄 70자 안팎 · 문단 대신 '큰 숫자 + 짧은 설명' 카드 · 같은 줄의 카드는 높이를 맞춘다 ·
 표는 잘리지 않을 폭에 둔다 · 경고·한계는 하나의 callout으로 모은다."""
+import functools
 import json
 import re
 
@@ -106,6 +107,41 @@ h1{font-size:1.55rem!important}
 """
 
 
+def safe_tilde(text):
+    """한 문단에 물결표가 둘 이상이면 Streamlit 마크다운이 그 사이를 취소선으로 바꾸고 물결표를 지운다("25~525bp" → "25525bp").
+    문자 참조로 바꿔 글자 그대로 보이게 한다. 코드(`…`)와 의도한 취소선(~~)은 건드리지 않는다."""
+    if not isinstance(text, str) or text.count("~") < 2:
+        return text
+    return "".join(p if i % 2 else re.sub(r"(?<!~)~(?!~)", "&#126;", p) for i, p in enumerate(re.split(r"(`[^`]*`)", text)))
+
+
+def _guard_tilde():
+    """st.markdown·st.caption과 열(column) 객체의 같은 함수에 safe_tilde를 한 번만 씌운다."""
+    from streamlit.delta_generator import DeltaGenerator
+
+    def wrap(fn, method):
+        if getattr(fn, "_tilde", False):
+            return fn
+
+        @functools.wraps(fn)
+        def inner(*a, **k):
+            i = 1 if method else 0
+            if len(a) > i:
+                a = a[:i] + (safe_tilde(a[i]),) + a[i + 1:]
+            elif "body" in k:
+                k["body"] = safe_tilde(k["body"])
+            return fn(*a, **k)
+        inner._tilde = True
+        return inner
+
+    for nm in ("markdown", "caption"):
+        setattr(st, nm, wrap(getattr(st, nm), False))
+        setattr(DeltaGenerator, nm, wrap(getattr(DeltaGenerator, nm), True))
+
+
+_guard_tilde()
+
+
 def css():
     st.markdown(CSS, unsafe_allow_html=True)
 
@@ -149,7 +185,7 @@ def load_parquet_dir(rel: str):
 
 def fig_style(fig: go.Figure, h: int = 300, legend=True) -> go.Figure:
     fig.update_layout(height=h, margin=dict(l=0, r=0, t=8, b=0), showlegend=legend,
-                      legend=dict(orientation="h", y=1.14, x=0), hovermode="x unified", font=dict(size=13))
+                      legend=dict(orientation="h", y=1.02, yanchor="bottom", x=0), hovermode="x unified", font=dict(size=13))
     fig.update_xaxes(showgrid=False)
     fig.update_yaxes(gridcolor="rgba(100,116,139,0.18)", zeroline=False)
     return fig
